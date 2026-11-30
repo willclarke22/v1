@@ -1,0 +1,4 @@
+import vm from 'node:vm';import {nativeEnabled,nativeSourceLimit} from './freedom.mjs';
+import {validateX as oldX} from '../r62c/contracts.mjs';
+export {A_PROMPT,B_SCHEMA,X_SCHEMA,validateB} from '../r62c/contracts.mjs';
+export function validateX(x,b){if(!nativeEnabled||x?.html_fragment?.length<=90000)return oldX(x,b);for(const k of ['html_fragment','visual_summary','continuation_notes','limitations'])if(typeof x?.[k]!=='string')throw Error('Invalid '+k);if(x.html_fragment.length>nativeSourceLimit||b.delivery!=='visual'||!/mywayRender/.test(x.html_fragment)||/<(?:iframe|object|embed|base|link|meta)\b|<script\b[^>]*\bsrc\s*=|\bdata-myway-moment\s*=/i.test(x.html_fragment))throw Error('Invalid native visual contract');for(const m of x.html_fragment.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi))new vm.Script(m[1]);return x;}

@@ -1,0 +1,12 @@
+import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
+import {createResourceProvider,resourceMode} from './resource-bridge.mjs';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../../..');
+const sid=process.argv[2]??'rendering05';if(!/^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(sid))throw Error('Invalid journey ID');
+if(resourceMode()==='off')throw Error('Explicit resource mode required (approved or research)');
+const dir=path.join(root,'.myway-patch-backups','learning-intelligence-reports','r62','real',sid);
+const trace=JSON.parse(fs.readFileSync(path.join(dir,'t0001-trace.json'),'utf8'));
+const result=trace.calls.find(c=>c.role==='B_DESIGN'&&c.status==='ok')?.result??trace.calls.find(c=>c.role==='B_DESIGN')?.result;
+const design=typeof result?.raw==='string'?JSON.parse(result.raw):result;
+if(!design||design.delivery!=='visual')throw Error('Saved B design not found; no new model request made.');
+const {report,candidates}=await createResourceProvider({root})(design);console.log(JSON.stringify({release:'R6.5C.3.1',journey:sid,paid_calls:0,report,candidates:candidates.map(m=>({id:m.id,label:m.label,parts:m.parts?.length,atlas:!!m.atlas,compatibility:m.compatibility}))},null,2));
+if(!candidates.length)process.exitCode=2;
