@@ -85,6 +85,25 @@ export function proxy(request: NextRequest) {
     return request.method === "POST"
       ? NextResponse.next() : new NextResponse("Method blocked", {status:405});
   }
+  // R6.9.1.1: exact local-only Learning Space Reborn routes. No database writes.
+  if (path === "/learning-space" || path === "/api/learning-space-v2/embeddings") {
+    if (process.env.NODE_ENV !== "development" ||
+        process.env.MYWAY_EXPERIMENTAL_LAUNCH_APPROVAL !== "v37c-route-audit-passed") {
+      return new NextResponse("R6.9.1 requires guarded local development", {status:403});
+    }
+    if (path === "/learning-space") {
+      return request.method === "GET" || request.method === "HEAD"
+        ? NextResponse.next() : new NextResponse("Read-only preview", {status:405});
+    }
+    if (request.method !== "POST") return new NextResponse("Method blocked", {status:405});
+    if (process.env.MYWAY_R691_LOCAL_EMBEDDINGS !== "1") {
+      return new NextResponse("Local embedding preview disabled", {status:403});
+    }
+    if (request.headers.get("origin") !== `http://${host}`) {
+      return new NextResponse("Local embedding origin rejected", {status:403});
+    }
+    return NextResponse.next();
+  }
   // Fail closed: original message/probe/semantic-enrichment routes, all other assets,
   // all old sandbox APIs and all POST/PUT/PATCH/DELETE endpoints are inaccessible.
   return new NextResponse("Route blocked in V3.7C.1 read-only sandbox", {status:403});

@@ -1,0 +1,389 @@
+'use client';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
+import { Html, TrackballControls, Stars } from '@react-three/drei';
+import { useEffect, useMemo, useRef, useState, type ElementRef, type RefObject } from 'react';
+import * as THREE from 'three';
+import { type LearningTopic, type RootEdge } from '@/lib/learning-space-v2/space-core.mjs';
+
+export type CameraCommand={seq:number;kind:'overview'|'select'|'focus'|'unfocus'|'enter'|'exit';topicId?:string};
+export type SceneQuality='battery'|'balanced'|'original';
+const QUALITY={battery:{dpr:1,stars:2000,segments:24},balanced:{dpr:1.25,stars:4400,segments:48},original:{dpr:1.5,stars:7600,segments:72}} as const;
+type Controls=ElementRef<typeof TrackballControls>;
+type View={position:THREE.Vector3;target:THREE.Vector3;quaternion:THREE.Quaternion;up:THREE.Vector3;zoom:number};
+type Motion={command:CameraCommand;elapsed:number;to:View;center:THREE.Vector3|null};
+type Body={position:THREE.Vector3;radius:number};
+type Bodies=Map<string,Body>;
+type Scan={dragging:boolean;until:number;labelIds?:Set<string>};
+const vector=(topic:LearningTopic)=>new THREE.Vector3(...topic.position);
+const radiusFor=(selected:boolean,focused:boolean,anyFocus:boolean)=>1.05*(focused?1.28:anyFocus?(selected?.68:.5):selected?.94:.74);
+// Original per-frame camera alphas, converted to elapsed time for 30/60/120 Hz displays.
+const cameraAlpha=(dt:number,alpha:number)=>1-Math.pow(1-alpha,60*Math.min(.1,Math.max(0,dt)));
+const focusDistance=()=>Math.max(4.2,1.05*1.28*3.35);
+const entryDistance=()=>Math.max(.18,1.05*1.28*.5);
+const motionRates=(kind:CameraCommand['kind'])=>kind==='enter'?[.14,.14]:kind==='exit'?[.068,.074]:[.095,.1];
+// Bounded ease-out for ordinary focus toggles; interruption starts from the current view.
+const focusDuration=(kind:CameraCommand['kind'])=>kind==='focus'?.66:kind==='unfocus'?.72:0;
+const focusStep=(before:number,after:number,duration:number)=>{const remaining=(t:number)=>Math.pow(Math.max(0,1-t/duration),3);const old=remaining(before);return old<=1e-9?1:1-remaining(after)/old;};
+const damp=(dt:number,rate:number)=>1-Math.exp(-rate*Math.min(.1,dt));
+function readView(camera:THREE.Camera,controls:Controls):View{
+ return {position:camera.position.clone(),target:controls.target.clone(),quaternion:camera.quaternion.clone(),up:camera.up.clone(),zoom:(camera as THREE.PerspectiveCamera).zoom};
+}
+function bounds(topics:LearningTopic[]){
+ const box=new THREE.Box3();for(const t of topics)box.expandByPoint(vector(t));
+ const center=topics.length?box.getCenter(new THREE.Vector3()):new THREE.Vector3();
+ const radius=Math.max(5,...topics.map(t=>vector(t).distanceTo(center)+2.5));return {center,radius};
+}
+// Original Trackball damping, without a permanently running render loop. Input wakes the
+// canvas; change events and finite easing keep it awake until the camera settles.
+function WakeOnInput({paused,ambient,controlsRef,scan}:{paused:boolean;ambient:boolean;controlsRef:RefObject<Controls|null>;scan:RefObject<Scan>}){
+ const {gl,invalidate}=useThree();
+ useEffect(()=>{
+  if(paused)return;
+  const el=gl.domElement;let timer:ReturnType<typeof setTimeout>|undefined;
+  const wake=()=>{if(!document.hidden)invalidate();};
+  // Original canvas uses actual 8 px drag distance, not Trackball start events.
+  // A click or wheel zoom must not hide labels or start a relationship scan.
+  let downAt:{id:number;x:number;y:number}|null=null;
+  const finishScan=()=>{downAt=null;if(!scan.current.dragging)return;scan.current.dragging=false;scan.current.until=performance.now()+3000;if(timer)clearTimeout(timer);timer=setTimeout(wake,3050);wake();};
+  const down=(e:PointerEvent)=>{if(controlsRef.current?.enabled===false)return;downAt={id:e.pointerId,x:e.clientX,y:e.clientY};wake();};
+  const move=(e:PointerEvent)=>{if(downAt?.id===e.pointerId){if(!scan.current.dragging&&Math.hypot(e.clientX-downAt.x,e.clientY-downAt.y)>=8){scan.current.dragging=true;scan.current.until=0;if(timer)clearTimeout(timer);}wake();}else if(e.target===el)wake();};
+  const up=(e:PointerEvent)=>{if(downAt?.id===e.pointerId){finishScan();wake();}};
+  const visible=()=>{if(document.hidden){downAt=null;scan.current.dragging=false;scan.current.until=0;if(timer)clearTimeout(timer);}else wake();};
+  const blur=()=>{finishScan();};
+  el.addEventListener('pointerdown',down);el.addEventListener('wheel',wake,{passive:true});
+  window.addEventListener('pointermove',move,{passive:true});window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);window.addEventListener('blur',blur);
+  document.addEventListener('visibilitychange',visible);
+  const c=controlsRef.current;
+  c?.addEventListener('change',wake);
+  const interval=ambient?setInterval(wake,50):undefined;wake();
+  return()=>{el.removeEventListener('pointerdown',down);el.removeEventListener('wheel',wake);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);document.removeEventListener('visibilitychange',visible);window.removeEventListener('blur',blur);c?.removeEventListener('change',wake);if(timer)clearTimeout(timer);if(interval)clearInterval(interval);scan.current.dragging=false;};
+ },[gl,invalidate,paused,ambient,controlsRef,scan]);
+ return null;
+}
+// Camera behavior ported from scene/camera-controller.tsx: target-only selection,
+// close focus, outward unfocus, exact entry snapshot, and a soft moving-topic tether.
+// Unlike the legacy controller, this uses displayed body coordinates and invalidates
+// only while a transition/tether is active. No legacy Topic/Probe types are imported.
+function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedId,focusedId}:{topics:LearningTopic[];command:CameraCommand;controlsRef:RefObject<Controls|null>;onDone:(command:CameraCommand)=>void;paused:boolean;bodies:Bodies;selectedId:string|null;focusedId:string|null}){
+ const {camera,size,invalidate}=useThree();
+ const saved=useRef<View|null>(null),motion=useRef<Motion|null>(null),handled=useRef(-1);
+ const preFocus=useRef<{distance:number;zoom:number}|null>(null);
+ const tether=useRef<{id:string;last:THREE.Vector3;goal:THREE.Vector3}|null>(null);
+ const scratch=useMemo(()=>({step:new THREE.Vector3(),before:new THREE.Vector3(),delta:new THREE.Vector3()}),[]);
+ const displayed=(id:string|undefined|null)=>{if(!id)return null;return bodies.get(id)?.position??(topics.find(t=>t.id===id)?vector(topics.find(t=>t.id===id)!):null);};
+ useEffect(()=>{if(!paused)invalidate();},[command,paused,topics,selectedId,focusedId,invalidate]);
+ useFrame((_,dt)=>{
+  const controls=controlsRef.current;if(!controls||paused||document.hidden)return;
+  const perspective=camera as THREE.PerspectiveCamera;
+  const activeId=focusedId??selectedId;
+  if(command.seq!==handled.current){
+   handled.current=command.seq;
+   // Snapshot the actual current view (including roll, zoom, target), not a planned destination.
+   const from=readView(camera,controls);let to:View={...from,position:from.position.clone(),target:from.target.clone(),quaternion:from.quaternion.clone(),up:from.up.clone()};
+   let center:THREE.Vector3|null=null;
+   if(command.kind==='exit'&&saved.current){to=saved.current;saved.current=null;}
+   else if(command.kind==='overview'){
+    preFocus.current=null;
+    const {center:mapCenter,radius}=bounds(topics);const vfov=THREE.MathUtils.degToRad(perspective.fov)/2;
+    const usableWidth=size.width>780?Math.max(size.width-(size.width>=1100?610:470),size.width*.38):size.width;
+    const half=Math.min(vfov,Math.atan(Math.tan(vfov)*Math.max(.15,usableWidth/Math.max(1,size.height))));
+    to.target=mapCenter;const dir=from.position.clone().sub(from.target);if(dir.lengthSq()<.001)dir.set(.27,.2,1);
+    to.position=mapCenter.clone().add(dir.normalize().multiplyScalar(Math.min(510,radius/Math.sin(half)*1.12)));to.zoom=1;
+   }else if(command.kind==='select'||command.kind==='focus'||command.kind==='unfocus'||command.kind==='enter'){
+    center=displayed(command.topicId)?.clone()??null;
+    if(!center){controls.enabled=true;controls.staticMoving=false;motion.current=null;tether.current=null;onDone(command);return;}
+    if(command.kind==='enter')saved.current=from;
+    if(command.kind==='select'&&!focusedId)preFocus.current=null;
+    // Capture the distance to the selected sphere before the first focus, not a fixed overview radius.
+    // Switching focused topics preserves the original overview distance; entry/exit does not alter it.
+    if(command.kind==='focus'&&!preFocus.current)preFocus.current={distance:from.position.distanceTo(center),zoom:from.zoom};
+    to.target.copy(center);
+    if(command.kind!=='select'){
+     const dir=from.position.clone().sub(from.target);if(dir.lengthSq()<.001)dir.set(0,0,1);dir.normalize();
+     const restore=command.kind==='unfocus'?preFocus.current:null;
+     const distance=command.kind==='enter'?entryDistance():command.kind==='focus'?focusDistance():restore?.distance??from.position.distanceTo(center);
+     to.position.copy(center).addScaledVector(dir,Math.max(.06,distance));to.zoom=restore?.zoom??(command.kind==='unfocus'?from.zoom:1);
+     // Retain the original distance until unfocus actually completes, including a mid-flight reversal.
+    }
+   }
+   // Original selection changes the target only. Never disable manual orbit or zoom for it.
+   controls.enabled=command.kind==='select';controls.staticMoving=command.kind!=='select';
+   tether.current=null;motion.current={command,elapsed:0,to,center};
+  }
+  const m=motion.current;
+  if(m){
+   const kind=m.command.kind,selection=kind==='select';
+   if(m.center){const center=displayed(m.command.topicId);if(center){scratch.delta.copy(center).sub(m.center);m.center.copy(center);m.to.target.copy(center);if(!selection)m.to.position.add(scratch.delta);}}
+   const previousElapsed=m.elapsed;m.elapsed+=Math.min(.1,Math.max(0,dt));const [positionRate,targetRate]=motionRates(kind);
+   const duration=focusDuration(kind);const step=duration?focusStep(previousElapsed,m.elapsed,duration):null;
+   const positionAlpha=step??cameraAlpha(dt,positionRate),targetAlpha=step??cameraAlpha(dt,targetRate);
+   // The same target/position lerp split as the original camera controller.
+   controls.target.lerp(m.to.target,targetAlpha);
+   if(!selection){camera.position.lerp(m.to.position,positionAlpha);camera.up.lerp(m.to.up,positionAlpha).normalize();perspective.zoom=THREE.MathUtils.lerp(perspective.zoom,m.to.zoom,positionAlpha);perspective.updateProjectionMatrix();}
+   camera.lookAt(controls.target);camera.updateMatrixWorld();
+   const targetDone=controls.target.distanceTo(m.to.target)<.01;
+   const cameraDone=selection||(camera.position.distanceTo(m.to.position)<.01&&camera.up.distanceTo(m.to.up)<.001&&Math.abs(perspective.zoom-m.to.zoom)<.001);
+   // Finite settling even with ambient bob. Paused/hidden frames do not consume time.
+   if((targetDone&&cameraDone)||m.elapsed>=(duration||2.2)){
+    if(!selection){controls.update();camera.position.copy(m.to.position);camera.up.copy(m.to.up);perspective.zoom=m.to.zoom;perspective.updateProjectionMatrix();}
+    controls.target.copy(m.to.target);camera.lookAt(controls.target);
+    if(kind==='exit')camera.quaternion.copy(m.to.quaternion);
+    camera.updateMatrixWorld();controls.staticMoving=false;controls.enabled=kind!=='enter';motion.current=null;
+    const center=displayed(activeId);if(activeId&&center)tether.current={id:activeId,last:center.clone(),goal:controls.target.clone()};
+    if(kind==='unfocus')preFocus.current=null;
+    onDone(m.command);
+   }
+   invalidate();return;
+  }
+  // Ride the actual displayed sphere, not the final semantic coordinate. A focused
+  // camera translates with the pivot (preserves manual orbit angle and zoom); an
+  // overview selection only adjusts the rotation target. No movement => no new frames.
+  const center=displayed(activeId);
+  if(activeId&&center){
+   let ride=tether.current;
+   if(!ride||ride.id!==activeId){ride={id:activeId,last:center.clone(),goal:controls.target.clone()};tether.current=ride;}
+   if(center.distanceToSquared(ride.last)>1e-10){ride.last.copy(center);ride.goal.copy(center);}
+   if(controls.target.distanceToSquared(ride.goal)>1e-8){
+    scratch.before.copy(controls.target);controls.target.lerp(ride.goal,cameraAlpha(dt,focusedId?.055:.045));
+    if(controls.target.distanceToSquared(ride.goal)<1e-6)controls.target.copy(ride.goal);
+    if(focusedId)camera.position.add(scratch.step.copy(controls.target).sub(scratch.before));
+    camera.lookAt(controls.target);invalidate();
+   }
+  }else tether.current=null;
+  camera.updateMatrixWorld();
+ },-.9);return null;
+}
+function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,bodies,scan,related,paused,locked,onClickTopic}:{topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;onClickTopic:(id:string)=>void}){
+ const group=useRef<THREE.Group>(null),mesh=useRef<THREE.Mesh>(null),material=useRef<THREE.MeshStandardMaterial>(null),label=useRef<HTMLDivElement>(null);
+ const {gl,camera,size,invalidate}=useThree();
+ const initial=useRef<LearningTopic['position']>([...topic.position]);
+ const target=useMemo(()=>vector(topic),[topic.position]);
+ const current=useRef(vector(topic));const shown=useRef(vector(topic));
+ const baseRadius=radiusFor(selected,focused,anyFocus);const bodyRadius=useRef(baseRadius*.58);
+ const opacity=useRef(1),labelOpacity=useRef(0);
+ // Original subtle white semantic-migration trail, with a single reusable two-point
+ // GPU buffer per sphere. Hidden when idle; never recreate geometry on a frame.
+ const trail=useMemo(()=>{const geometry=new THREE.BufferGeometry();const positions=new THREE.BufferAttribute(new Float32Array(6),3).setUsage(THREE.DynamicDrawUsage);geometry.setAttribute('position',positions);const material=new THREE.LineBasicMaterial({color:'#ffffff',transparent:true,opacity:0,depthWrite:false,depthTest:false});const line=new THREE.Line(geometry,material);line.visible=false;line.frustumCulled=false;return {geometry,positions,material,line};},[]);
+ const trailGoal=useRef(vector(topic)),trailOpacity=useRef(0);
+ const phase=useMemo(()=>[...topic.id].reduce((s,c)=>s+c.charCodeAt(0),0)%31,[topic.id]);
+ const scratch=useMemo(()=>({p:new THREE.Vector3(),other:new THREE.Vector3()}),[]);
+ useEffect(()=>{bodies.set(topic.id,{position:shown.current,radius:bodyRadius.current});invalidate();return()=>{bodies.delete(topic.id);};},[bodies,topic.id,invalidate]);
+ useEffect(()=>{invalidate();},[target,baseRadius,fadeBackground,selected,focused,related,ambient,invalidate]);
+ useEffect(()=>()=>{gl.domElement.style.cursor='default';},[gl]);
+ useEffect(()=>()=>{trail.geometry.dispose();trail.material.dispose();},[trail]);
+ useEffect(()=>{
+  if(trailGoal.current.distanceToSquared(target)<1e-10)return;
+  trailGoal.current.copy(target);const from=current.current;
+  if(from.distanceTo(target)<.14){trailOpacity.current=0;trail.line.visible=false;return;}
+  trail.positions.setXYZ(0,from.x,from.y,from.z);trail.positions.setXYZ(1,target.x,target.y,target.z);trail.positions.needsUpdate=true;
+  trailOpacity.current=focused?.62:anyFocus?.42:.72;trail.material.opacity=trailOpacity.current;trail.line.visible=true;invalidate();
+ },[target,trail,focused,anyFocus,invalidate]);
+ useFrame((_,dt)=>{
+  if(paused||document.hidden||!group.current||!mesh.current||!material.current)return;
+  let anim=false;
+  const pos=current.current;pos.lerp(target,cameraAlpha(dt,.009));if(pos.distanceToSquared(target)<.0001)pos.copy(target);else anim=true;
+  if(trailOpacity.current>0){trailOpacity.current*=Math.pow(pos.distanceTo(target)<.04?.982:.985,60*Math.min(.1,dt));if(trailOpacity.current<.012)trailOpacity.current=0;trail.material.opacity=trailOpacity.current;trail.line.visible=trailOpacity.current>0;if(trail.line.visible)anim=true;}
+  shown.current.copy(pos);
+  if(ambient){const angle=performance.now()*.00062+phase;shown.current.x+=Math.sin(angle*.71)*.012;shown.current.y+=Math.sin(angle)*.045;shown.current.z+=Math.cos(angle*.53)*.012;}
+  group.current.position.copy(shown.current);
+  bodyRadius.current+=(baseRadius-bodyRadius.current)*cameraAlpha(dt,.075);if(Math.abs(baseRadius-bodyRadius.current)<.001)bodyRadius.current=baseRadius;else anim=true;
+  mesh.current.scale.setScalar(bodyRadius.current);const body=bodies.get(topic.id);if(body)body.radius=bodyRadius.current;
+  const desiredOpacity=fadeBackground&&anyFocus&&!focused?.46:1;
+  opacity.current+=(desiredOpacity-opacity.current)*damp(dt,8);if(Math.abs(desiredOpacity-opacity.current)<.003)opacity.current=desiredOpacity;else anim=true;
+  const mat=material.current;mat.opacity=opacity.current;const transparent=opacity.current<.999;
+  if(mat.transparent!==transparent){mat.transparent=transparent;mat.needsUpdate=true;}
+  if(anim)invalidate();
+ },-2);
+ useFrame((_,dt)=>{
+  if(paused||document.hidden||!group.current)return;
+  let anim=false;
+  // Labels are anchored in screen space, as in the original space, not at a fixed world-space height.
+  const el=label.current;
+  if(el){
+   const distance=camera.position.distanceTo(shown.current),perspective=camera as THREE.PerspectiveCamera;
+   const pixels=size.height*.5/Math.tan(THREE.MathUtils.degToRad(perspective.fov)*.5)*perspective.zoom;
+   const screenRadius=pixels*bodyRadius.current/Math.max(.01,distance);
+   const prominent=selected||focused,offset=Math.min(112,Math.max(34,screenRadius*.86+22))+(prominent?18:0);
+   const projected=scratch.p.copy(shown.current).project(camera);
+   let desired=(projected.z>-1&&projected.z<1&&!(prominent&&screenRadius>=44)&&(!(scan.current.dragging||performance.now()<scan.current.until)||selected||focused||scan.current.labelIds?.has(topic.id)))?(prominent?.96:.78):0;
+   if(desired){const x=projected.x*size.width/2,y=projected.y*size.height/2+offset;
+    for(const [id,other] of bodies){if(id===topic.id)continue;const d=camera.position.distanceTo(other.position);if(d>=distance)continue;
+     const p=scratch.other.copy(other.position).project(camera);if(p.z<=-1||p.z>=1)continue;
+     const r=pixels*other.radius/Math.max(.01,d);const separation=Math.hypot(x-p.x*size.width/2,y-p.y*size.height/2);
+     if(separation<r+12)desired*=THREE.MathUtils.clamp((separation-r*.82)/Math.max(12,r*.18+12),0,1);
+    }
+   }
+   labelOpacity.current+=(desired-labelOpacity.current)*damp(dt,desired>labelOpacity.current?10:15);if(Math.abs(desired-labelOpacity.current)<.005)labelOpacity.current=desired;else anim=true;
+   el.style.opacity=String(labelOpacity.current);el.style.transform=`translate3d(0,${-offset}px,0)`;
+  }
+  if(anim)invalidate();
+ },-.5);
+ const click=(e:ThreeEvent<MouseEvent>)=>{e.stopPropagation();if(!locked&&e.delta<=8)onClickTopic(topic.id);};
+ return <><primitive object={trail.line}/><group ref={group} position={initial.current}>
+  <mesh ref={mesh} renderOrder={10} scale={baseRadius*.58} onClick={click} onPointerOver={e=>{e.stopPropagation();gl.domElement.style.cursor='pointer';}} onPointerOut={()=>{gl.domElement.style.cursor='default';}}>
+   <sphereGeometry args={[1,QUALITY[quality].segments,QUALITY[quality].segments]}/><meshStandardMaterial ref={material} color={selected?'#ddd6fe':'#b7a8ee'} emissive={focused?'#a78bfa':selected?'#8b5cf6':'#4c3f73'} emissiveIntensity={focused?.42:selected?.28:.12} roughness={.88} metalness={0} opacity={1} depthWrite depthTest/>
+  </mesh>
+  <Html center position={[0,0,0]} style={{pointerEvents:'none'}} zIndexRange={[20,0]}><div ref={label} style={{opacity:0}} className={`mw2-sphere-label${selected||focused?' mw2-sphere-label-selected':''}`}>{topic.title}{topic.activeExperienceId&&<span>Experience ready</span>}</div></Html>
+ </group></>;
+}
+// Fixed topology, mutable position buffers. No TubeGeometry/material allocation
+// inside useFrame; radius and color changes use existing meshes and buffers.
+const SIDES=8,STEPS=48;
+function makeTube(){
+ const g=new THREE.BufferGeometry();const positions=new Float32Array((STEPS+1)*(SIDES+1)*3),indices:number[]=[];
+ for(let i=0;i<STEPS;i++){
+  for(let j=0;j<SIDES;j++){const a=i*(SIDES+1)+j,b=a+SIDES+1;indices.push(a,a+1,b,b,a+1,b+1);}
+ }
+ g.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));g.setIndex(indices);return g;
+}
+function updateTube(g:THREE.BufferGeometry,start:THREE.Vector3,end:THREE.Vector3,control:THREE.Vector3,radius:number){
+ const attr=g.getAttribute('position'),p=new THREE.Vector3(),tangent=new THREE.Vector3(),normal=new THREE.Vector3(),binormal=new THREE.Vector3(),d1=control.clone().sub(start),d2=end.clone().sub(control);
+ // Quadratic curves are planar. Use a constant plane normal so the tube never twists
+ // abruptly when a tangent crosses a vertical-axis threshold.
+ normal.crossVectors(d1,d2);if(normal.lengthSq()<1e-10){tangent.copy(end).sub(start).normalize();normal.set(0,1,0);if(Math.abs(tangent.y)>.93)normal.set(1,0,0);normal.addScaledVector(tangent,-normal.dot(tangent));}normal.normalize();
+ for(let i=0;i<=STEPS;i++){const t=i/STEPS,q=1-t;p.copy(start).multiplyScalar(q*q).addScaledVector(control,2*q*t).addScaledVector(end,t*t);tangent.copy(d1).multiplyScalar(q).addScaledVector(d2,t).normalize();binormal.crossVectors(tangent,normal).normalize();
+  for(let j=0;j<=SIDES;j++){const a=j/SIDES*Math.PI*2,c=Math.cos(a)*radius,s=Math.sin(a)*radius;attr.setXYZ(i*(SIDES+1)+j,p.x+normal.x*c+binormal.x*s,p.y+normal.y*c+binormal.y*s,p.z+normal.z*c+binormal.z*s);}
+ }attr.needsUpdate=true;g.computeBoundingSphere();
+}
+// Original endpoint stencil masking, with one independent bit per visible arc.
+// Masks write only their own bit; tubes TEST that bit but never change stencil.
+// This avoids cross-arc mask collisions when several connections share a sphere.
+const endpointMaskScale=1.012;
+function endpointOccludes(origin:THREE.Vector3,point:THREE.Vector3,center:THREE.Vector3,radius:number){
+ const ray=point.clone().sub(origin),offset=center.clone().sub(origin),rr=radius*radius,ss=ray.lengthSq();
+ if(ss<1e-12)return false;
+ const end=point.clone().sub(center);if(end.lengthSq()<rr)return true;
+ if(offset.lengthSq()<=rr)return false;
+ const t=offset.dot(ray)/ss;if(t<=0||t>=1)return false;
+ return offset.addScaledVector(ray,-t).lengthSq()<rr;
+}
+const endpointBlendFraction=.18;
+function endpointColor(isActive:boolean,anyFocus:boolean){return isActive?'#ead7ff':anyFocus?'#a1a1aa':'#d4d4d8';}
+function applyArcColors(g:THREE.BufferGeometry,start:string,middle:string,end:string){
+ let attr=g.getAttribute('color');
+ if(!attr){attr=new THREE.BufferAttribute(new Float32Array((STEPS+1)*(SIDES+1)*3),3).setUsage(THREE.DynamicDrawUsage);g.setAttribute('color',attr);}
+ const a=new THREE.Color(start),b=new THREE.Color(middle),c=new THREE.Color(end),v=new THREE.Color();
+ for(let i=0;i<=STEPS;i++){const u=i/STEPS;v.copy(b);if(u<endpointBlendFraction)v.copy(a).lerp(b,u/endpointBlendFraction);else if(u>1-endpointBlendFraction)v.lerp(c,(u-(1-endpointBlendFraction))/endpointBlendFraction);for(let j=0;j<=SIDES;j++)attr.setXYZ(i*(SIDES+1)+j,v.r,v.g,v.b);}
+ attr.needsUpdate=true;
+}
+type ArcVariant='default'|'scanner'|'settled_scan';
+// Shared roots have no calibrated legacy strength. Use one neutral visual weight,
+// never infer relationship certainty from thickness, opacity or embedding score.
+const arcStrength=.5;
+function arcWidth(variant:ArcVariant){const s=Math.pow(arcStrength,.52);const [lo,hi]=variant==='scanner'?[.038,.135]:variant==='settled_scan'?[.034,.112]:[.014,.058];return lo+(hi-lo)*s;}
+function arcOpacity(variant:ArcVariant,focused:boolean,legibility:number,visible:boolean){if(!visible)return 0;const boost=variant==='scanner'?.18:variant==='settled_scan'?.1:0;return Math.min(.45,.18+boost+arcStrength*.32+(focused?.12:0))*Math.max(variant==='default'?0:.42,legibility);}
+function RootArc({edge,from,to,bodies,active,anyFocus,variant,stencilBit,paused,locked,onChoose}:{edge:RootEdge;from:LearningTopic;to:LearningTopic;bodies:Bodies;active:string|null;anyFocus:boolean;variant:ArcVariant;stencilBit:number;paused:boolean;locked:boolean;onChoose:(id:string)=>void}){
+ const group=useRef<THREE.Group>(null),material=useRef<THREE.MeshBasicMaterial>(null),alpha=useRef(0);const {camera,size,invalidate,gl}=useThree();
+ const maskA=useRef<THREE.Mesh>(null),maskB=useRef<THREE.Mesh>(null);
+ const geometry=useMemo(()=>{const g=makeTube();applyArcColors(g,'#ead7ff','#7BAFD4','#d4d4d8');return g;},[]);const hit=useMemo(()=>makeTube(),[]);
+ const maskGeometry=useMemo(()=>new THREE.SphereGeometry(1,32,32),[]);
+ const maskProps={colorWrite:false,depthWrite:false,depthTest:true,stencilWrite:true,stencilRef:stencilBit,stencilWriteMask:stencilBit,stencilFuncMask:stencilBit,stencilFunc:THREE.AlwaysStencilFunc,stencilFail:THREE.KeepStencilOp,stencilZFail:THREE.KeepStencilOp,stencilZPass:THREE.ReplaceStencilOp} as const;
+ const masked=(e:ThreeEvent<MouseEvent|PointerEvent>)=>{const a=bodies.get(from.id),b=bodies.get(to.id);return !a||!b||endpointOccludes(e.ray.origin,e.point,a.position,a.radius*endpointMaskScale)||endpointOccludes(e.ray.origin,e.point,b.position,b.radius*endpointMaskScale);};
+ const state=useMemo(()=>({a:new THREE.Vector3(Infinity,0,0),b:new THREE.Vector3(Infinity,0,0),width:-1,p:new THREE.Vector3(),q:new THREE.Vector3(),control:new THREE.Vector3()}),[]);
+ useEffect(()=>()=>{geometry.dispose();hit.dispose();maskGeometry.dispose();},[geometry,hit,maskGeometry]);
+ // Original center-to-center vertex-color gradient; no per-fragment silhouette shader.
+ useEffect(()=>{applyArcColors(geometry,endpointColor(active===from.id,anyFocus),'#7BAFD4',endpointColor(active===to.id,anyFocus));invalidate();},[geometry,active,anyFocus,from.id,to.id,invalidate]);
+ useFrame((_,dt)=>{
+  if(paused||document.hidden||!group.current||!material.current||!maskA.current||!maskB.current)return;
+  const a=bodies.get(from.id),b=bodies.get(to.id);if(!a||!b){group.current.visible=false;return;}
+  const distance=a.position.distanceTo(b.position);if(distance<=a.radius+b.radius+.02){group.current.visible=false;return;}
+  maskA.current.position.copy(a.position);maskA.current.scale.setScalar(a.radius*endpointMaskScale);
+  maskB.current.position.copy(b.position);maskB.current.scale.setScalar(b.radius*endpointMaskScale);
+  const width=arcWidth(variant);
+  if(state.a.distanceToSquared(a.position)>1e-8||state.b.distanceToSquared(b.position)>1e-8||state.width!==width){
+   state.a.copy(a.position);state.b.copy(b.position);state.width=width;
+   const lift=THREE.MathUtils.clamp(distance*.18,.9,4.8)*(.82+arcStrength*.18);state.control.copy(a.position).lerp(b.position,.5);state.control.y+=lift;
+   updateTube(geometry,a.position,b.position,state.control,width);updateTube(hit,a.position,b.position,state.control,Math.max(.13,width));
+  }
+  const p=state.p.copy(a.position).project(camera),q=state.q.copy(b.position).project(camera);const px=Math.hypot((p.x-q.x)*size.width/2,(p.y-q.y)*size.height/2),screenMax=Math.max(size.width,size.height);
+  const visible=p.z>-1&&p.z<1&&q.z>-1&&q.z<1;
+  const legibility=visible?THREE.MathUtils.clamp((px-54)/54,0,1)*THREE.MathUtils.clamp((screenMax*.82-px)/Math.max(1,screenMax*.22),.18,1):0;
+  const desired=arcOpacity(variant,anyFocus,legibility,visible);
+  alpha.current+=(desired-alpha.current)*cameraAlpha(dt,desired>alpha.current?.085:.16);if(Math.abs(desired-alpha.current)<.002)alpha.current=desired;else invalidate();
+  group.current.visible=alpha.current>.002;material.current.opacity=alpha.current;
+ });
+ return <group ref={group} visible={false}>
+  <mesh ref={maskA} geometry={maskGeometry} renderOrder={18}><meshBasicMaterial {...maskProps}/></mesh>
+  <mesh ref={maskB} geometry={maskGeometry} renderOrder={18}><meshBasicMaterial {...maskProps}/></mesh>
+  <mesh geometry={geometry} renderOrder={20}><meshBasicMaterial ref={material} color='#ffffff' vertexColors transparent opacity={0} depthTest depthWrite={false} side={THREE.FrontSide} stencilWrite stencilWriteMask={0} stencilFuncMask={stencilBit} stencilRef={stencilBit} stencilFunc={THREE.NotEqualStencilFunc} stencilFail={THREE.KeepStencilOp} stencilZFail={THREE.KeepStencilOp} stencilZPass={THREE.KeepStencilOp}/></mesh>
+  <mesh geometry={hit} onClick={e=>{if(alpha.current<.08||locked||masked(e))return;e.stopPropagation();if(e.delta<=6)onChoose(edge.rootId);}} onPointerOver={e=>{if(alpha.current>.08&&!locked&&!masked(e))gl.domElement.style.cursor='pointer';}} onPointerOut={()=>{gl.domElement.style.cursor='default';}}><meshBasicMaterial colorWrite={false} depthWrite={false} transparent opacity={0} side={THREE.DoubleSide}/></mesh>
+ </group>;
+}
+// Original viewpoint scanner: only edges touching the active sphere, projected into
+// screen pixels; keep the last scan set on release rather than recomputing during damping.
+// Status is a presentation/priority distinction only; it is not a calibrated confidence.
+function scannerScore(edge:RootEdge,active:string|null,p:THREE.Vector3,q:THREE.Vector3,width:number,height:number){
+ if(!active||(edge.from!==active&&edge.to!==active)||p.z<=-1||p.z>=1||q.z<=-1||q.z>=1)return null;
+ const distance=Math.hypot((p.x-q.x)*width/2,(p.y-q.y)*height/2),screenMax=Math.max(width,height);
+ const far=Math.max(280,screenMax*.74);if(distance>far)return null;
+ const clamp=(v:number,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v));
+ const corridor=clamp((far-distance)/Math.max(1,far-82)),bonus=distance<=82?.2:0;
+ const legibility=clamp((distance-54)/54)*clamp((screenMax*.82-distance)/Math.max(1,screenMax*.22),.18,1);
+ const priority=edge.status==='supported'?1:.75;
+ const score=(priority*.55+corridor*.45+bonus)*Math.max(.22,legibility);
+ return score>=(distance>280?.11:.18)?score:null;
+}
+function RelationshipLayer({edges,topics,bodies,scan,active,anyFocus,selectedRootId,paused,locked,onChoose}:{edges:RootEdge[];topics:LearningTopic[];bodies:Bodies;scan:RefObject<Scan>;active:string|null;anyFocus:boolean;selectedRootId:string|null;paused:boolean;locked:boolean;onChoose:(id:string)=>void}){
+ const {camera,size,invalidate}=useThree();const byId=useMemo(()=>new Map(topics.map(t=>[t.id,t])),[topics]);
+ const [view,setView]=useState<{ids:string[];scanning:boolean;variant:ArcVariant}>({ids:[],scanning:false,variant:'default'});const last=useRef('');
+ const finalScan=useRef<string[]>([]),scanOwner=useRef<string|null>(null),wasDragging=useRef(false);
+ const tmp=useMemo(()=>[new THREE.Vector3(),new THREE.Vector3()],[]);
+ const byEdge=useMemo(()=>new Map(edges.map(e=>[e.id,e])),[edges]);
+ const incident=useMemo(()=>edges.filter(e=>active&&(e.from===active||e.to===active)),[edges,active]);
+ useEffect(()=>{invalidate();},[edges,topics,active,selectedRootId,invalidate]);
+ useFrame(()=>{
+  if(paused||document.hidden)return;
+  const dragging=scan.current.dragging,settled=!dragging&&performance.now()<scan.current.until;
+  if(scanOwner.current!==active||dragging&&!wasDragging.current){finalScan.current=[];scanOwner.current=active;}
+  wasDragging.current=dragging;
+  let ids:string[]=[];let scanning=false;
+  if(dragging){
+   const ranked=incident.flatMap(e=>{const a=bodies.get(e.from),b=bodies.get(e.to);if(!a||!b)return [];
+    const p=tmp[0].copy(a.position).project(camera),q=tmp[1].copy(b.position).project(camera);
+    const score=scannerScore(e,active,p,q,size.width,size.height);return score===null?[]:[{id:e.id,score}];});
+   ranked.sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));ids=ranked.slice(0,3).map(r=>r.id);finalScan.current=ids;scanning=true;
+  }else if(settled&&finalScan.current.length){
+   ids=finalScan.current.filter(id=>incident.some(e=>e.id===id));scanning=ids.length>0;
+  }else{
+   // Normal view uses active-sphere edges only; explicit root inspection may show its edges.
+   const candidates=edges.filter(e=>e.rootId===selectedRootId||incident.includes(e));
+   ids=candidates.sort((a,b)=>Number(b.rootId===selectedRootId)-Number(a.rootId===selectedRootId)||Number(b.status==='supported')-Number(a.status==='supported')||a.id.localeCompare(b.id)).slice(0,3).map(e=>e.id);
+  }
+  const variant:ArcVariant=dragging?'scanner':settled&&scanning?'settled_scan':'default';const key=JSON.stringify([variant,ids,active]);if(key!==last.current){last.current=key;
+   const labels=new Set<string>();if(active)labels.add(active);for(const id of ids){const e=byEdge.get(id);if(e){labels.add(e.from);labels.add(e.to);}}
+   scan.current.labelIds=labels;setView({ids,scanning,variant});invalidate();}
+ });
+ const visible=new Set(view.ids);
+ return <>{edges.filter(e=>visible.has(e.id)).map((edge,index)=>{const a=byId.get(edge.from),b=byId.get(edge.to);return a&&b?<RootArc key={edge.id} edge={edge} from={a} to={b} bodies={bodies} active={active} anyFocus={anyFocus} variant={view.variant} stencilBit={1<<index} paused={paused} locked={locked} onChoose={onChoose}/>:null;})}</>;
+}
+// A single click is immediately actionable; only a potential triple-click needs
+// a short deferred double action. A different topic cancels the old sequence.
+type ClickSequence={id:string;count:1|2;timer:ReturnType<typeof setTimeout>};
+const firstClickWindow=280,doubleClickGrace=180;
+function clearClickSequence(pending:RefObject<ClickSequence|null>){if(pending.current)clearTimeout(pending.current.timer);pending.current=null;}
+function handleTopicClick(pending:RefObject<ClickSequence|null>,id:string,action:(id:string,kind:'select'|'focus'|'enter')=>void){
+ const count=pending.current?.id===id?pending.current.count+1:1;
+ clearClickSequence(pending);
+ if(count===1){action(id,'select');pending.current={id,count:1,timer:setTimeout(()=>clearClickSequence(pending),firstClickWindow)};}
+ else if(count===2){pending.current={id,count:2,timer:setTimeout(()=>{clearClickSequence(pending);action(id,'focus');},doubleClickGrace)};}
+ else action(id,'enter');
+}
+export function SpaceScene({topics,edges,selectedId,focusedId,selectedRootId,command,locked,paused,quality,ambient,fadeBackground,onAction,onChooseRoot,onDone}:{topics:LearningTopic[];edges:RootEdge[];selectedId:string|null;focusedId:string|null;selectedRootId:string|null;command:CameraCommand;locked:boolean;paused:boolean;quality:SceneQuality;ambient:boolean;fadeBackground:boolean;onAction:(id:string,action:'select'|'focus'|'enter')=>void;onChooseRoot:(id:string)=>void;onDone:(command:CameraCommand)=>void}){
+ const controlsRef=useRef<Controls|null>(null),bodies=useRef<Bodies>(new Map()),scan=useRef<Scan>({dragging:false,until:0});
+ const pending=useRef<ClickSequence|null>(null);const actionRef=useRef(onAction);actionRef.current=onAction;
+ const lockedRef=useRef(locked);lockedRef.current=locked;
+ useEffect(()=>()=>clearClickSequence(pending),[]);
+ useEffect(()=>{if(locked)clearClickSequence(pending);},[locked]);
+ useEffect(()=>{clearClickSequence(pending);},[topics]);
+ function onClickTopic(id:string){if(lockedRef.current)return;handleTopicClick(pending,id,(topic,action)=>{if(!lockedRef.current)actionRef.current(topic,action);});}
+ const related=useMemo(()=>new Set(edges.filter(e=>e.rootId===selectedRootId||e.from===(focusedId??selectedId)||e.to===(focusedId??selectedId)).flatMap(e=>[e.from,e.to])),[edges,selectedRootId,focusedId,selectedId]);
+ return <Canvas camera={{position:[0,18,72],fov:50,near:.06,far:2000}} frameloop={paused?'never':'demand'} dpr={[1,QUALITY[quality].dpr]} gl={{antialias:true,stencil:true,powerPreference:'default'}} fallback={<div className='mw2-webgl-fallback'>WebGL is unavailable. You can still select and enter topics using the list.</div>}>
+  <color attach='background' args={['#000000']}/><ambientLight intensity={1.1}/><directionalLight position={[5,5,5]} intensity={1.4}/><pointLight position={[-4,-2,4]} intensity={1.2}/>
+  <Stars radius={920} depth={520} count={QUALITY[quality].stars} factor={3.15} saturation={0} fade speed={ambient?.24:0}/>
+  <TrackballControls ref={controlsRef} makeDefault noPan minDistance={.06} maxDistance={520} rotateSpeed={3.2} zoomSpeed={1.2} dynamicDampingFactor={.11} staticMoving={false}/>
+  <WakeOnInput paused={paused} ambient={ambient} controlsRef={controlsRef} scan={scan}/>
+  <CameraMotion topics={topics} command={command} controlsRef={controlsRef} onDone={onDone} paused={paused} bodies={bodies.current} selectedId={selectedId} focusedId={focusedId}/>
+  {topics.map(topic=><Sphere key={topic.id} topic={topic} selected={selectedId===topic.id} focused={focusedId===topic.id} anyFocus={focusedId!==null} fadeBackground={fadeBackground} quality={quality} ambient={ambient} bodies={bodies.current} scan={scan} related={related.has(topic.id)} paused={paused} locked={locked} onClickTopic={onClickTopic}/>)}
+  <RelationshipLayer edges={edges} topics={topics} bodies={bodies.current} scan={scan} active={focusedId??selectedId} anyFocus={focusedId!==null} selectedRootId={selectedRootId} paused={paused} locked={locked} onChoose={onChooseRoot}/>
+ </Canvas>;
+}
