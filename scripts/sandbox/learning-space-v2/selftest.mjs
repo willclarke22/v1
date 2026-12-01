@@ -41,7 +41,7 @@ group('shared-root projection is separate from semantic proximity and source-iso
 group('click arbitration mapping and no legacy imports in new route',()=>{
   assert.deepEqual([1,2,3,4].map(clickAction),['select','focus','enter','enter']);
   const page=readFileSync(new URL('../../../app/learning-space/page.tsx',import.meta.url),'utf8');assert.ok(page.includes('learning-space-v2'));assert.ok(!page.includes('supabase'));
-  const ui=readFileSync(new URL('../../../ui/learning-space-v2/learning-space.tsx',import.meta.url),'utf8');assert.ok(ui.includes("useState<DataSource>('learner')"));assert.ok(ui.includes('useState<LearningTopic[]>([])'));assert.ok(!ui.includes('/api/message'));assert.ok(!ui.includes('/api/bootstrap'));assert.ok(!ui.includes('localStorage'));
+  const ui=readFileSync(new URL('../../../ui/learning-space-v2/learning-space.tsx',import.meta.url),'utf8');assert.ok(ui.includes("useState<DataSource>('learner')"));assert.ok(ui.includes('useState<LearningTopic[]>(()=>[savedTopic()])'));assert.ok(ui.includes("id:'local-learning01-replay'"));assert.ok(ui.includes('embedding:null,activeExperienceId:SAVED_REPLAY_ID'));assert.ok(ui.includes('SavedExperience onExit={exit}'));assert.ok(ui.includes('paused={immersive}'));assert.ok(!ui.includes('Explore demo space'));assert.ok(!ui.includes('/api/message'));assert.ok(!ui.includes('/api/bootstrap'));assert.ok(!ui.includes('localStorage'));
 });
 // Mock only: no actual local or paid service calls.
 let calls=[];let allow=false;let model=MINILM_MODEL;let length=384;let block=null;

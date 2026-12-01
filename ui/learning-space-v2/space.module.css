@@ -17,3 +17,24 @@
 .world :global(.mw2-sphere-label){font-family:"Oswald","Avenir Next","Inter","SF Pro Display",ui-sans-serif,system-ui,sans-serif;font-weight:500;letter-spacing:.065em;font-size:13px;color:#f4f4f5;text-shadow:0 1px 3px rgba(0,0,0,.88),0 0 10px rgba(196,181,253,.22)}.world :global(.mw2-sphere-label-selected){font-size:14px;letter-spacing:.055em;color:#fff;font-weight:500}
 @media(max-width:1099px){.shell{--left-width:220px;--right-width:250px}.worldHeader>span{display:none}.worldHeader{justify-content:flex-end}.sidebar,.details{padding:18px 14px}}
 @media(max-width:780px){.space{height:auto;min-height:100dvh}.header{position:relative;top:auto;left:auto;transform:none;align-self:center;margin:8px 0}.header .version{display:none}.shell{height:auto;min-height:0;display:flex;flex-direction:column;overflow:visible}.sidebar,.details,.world,.bottomComposer{position:relative;inset:auto;width:100%;border-radius:0}.sidebar,.details{background:rgba(20,20,26,.8);backdrop-filter:none}.world{order:2;height:480px;flex:none}.sidebar{order:0}.space .leftToggle{position:relative;order:1;inset:auto;transform:none;align-self:flex-start;padding:5px 14px}.bottomComposer{order:3;padding:14px}.details{order:5}.space .rightToggle{position:relative;order:4;inset:auto;transform:none;align-self:flex-end;padding:5px 14px}.worldHeader{left:12px;right:12px;top:12px}.worldFooter{left:12px;right:12px;bottom:12px}.worldEmpty{left:0;right:0;bottom:0}.motionNotice{bottom:45px}.topicList{max-height:150px;overflow:auto}}
+
+/* R6.9.2A: learner-facing immersive shell, without changing accepted sphere styling. */
+.immersive{background:#000;overflow:hidden}.immersive .replayHeader{flex:0 0 auto;padding:10px clamp(12px,3vw,30px);display:grid;grid-template-columns:minmax(100px,1fr) auto minmax(100px,1fr);border-bottom:0;background:#08070b;color:#dcd3ee;font-size:13px;font-weight:500}.replayHeader button{justify-self:start;padding:7px 13px}.replayHeaderEnd{justify-self:end}.replayBody{position:relative;flex:1;min-height:0;width:100%;overflow:hidden}.replayFrame{display:block;width:100%;height:100%;border:0;background:#000}.replayNotice{position:absolute;top:10px;left:50%;transform:translateX(-50%);max-width:min(550px,90%);padding:9px 16px;background:#16111ce8;border:1px solid #c4b5fd38;border-radius:16px;color:#ded1f4;font-size:12px;text-align:center;pointer-events:none}.world :global(.mw2-sphere-label){max-width:210px}.world :global(.mw2-sphere-label-selected){max-width:260px}
+@media(max-width:600px){.immersive .replayHeader{grid-template-columns:auto 1fr;font-size:12px;gap:10px}.replayHeaderEnd{display:none}}
+
+/* R6.9.2A.1 — immersive viewport only. Keep the underlying 3D scene unchanged. */
+.space:has(.immersive[data-active="true"]){height:100dvh;min-height:0;overflow:hidden}
+.immersive{position:fixed;inset:0;width:100%;height:100dvh;min-height:0;overflow:hidden;overscroll-behavior:none}
+.immersive .replayHeader{padding:4px 10px;gap:8px;min-height:34px}
+.immersive .replayHeader button{padding:5px 9px}
+.replayBody{flex:1 1 0;min-height:0;min-width:0}
+.replayFrame{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+/* R6.9.2A.2: chapter subtitle belongs to the topic header. */
+.replayHeading{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center;line-height:1.2}.replaySubtitle{font-size:11px;font-weight:400;color:#b1a2ca}.immersive .replayHeader{min-height:38px}
+
+/* R6.9.2A.3: prepare at full size without stealing pointer or keyboard input. */
+.immersive[data-active="false"]{opacity:0;pointer-events:none;visibility:visible}
+.immersive[data-active="true"]{opacity:1;visibility:visible;animation:mwReplayReveal .18s ease-out both}
+@keyframes mwReplayReveal{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.immersive[data-active="true"]{animation:none}}

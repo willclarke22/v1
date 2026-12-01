@@ -11,7 +11,7 @@ const QUALITY={battery:{dpr:1,stars:2000,segments:24},balanced:{dpr:1.25,stars:4
 type Controls=ElementRef<typeof TrackballControls>;
 type View={position:THREE.Vector3;target:THREE.Vector3;quaternion:THREE.Quaternion;up:THREE.Vector3;zoom:number};
 type Motion={command:CameraCommand;elapsed:number;to:View;center:THREE.Vector3|null};
-type Body={position:THREE.Vector3;radius:number};
+type Body={position:THREE.Vector3;radius:number;active?:boolean};
 type Bodies=Map<string,Body>;
 type Scan={dragging:boolean;until:number;labelIds?:Set<string>};
 const vector=(topic:LearningTopic)=>new THREE.Vector3(...topic.position);
@@ -19,10 +19,12 @@ const radiusFor=(selected:boolean,focused:boolean,anyFocus:boolean)=>1.05*(focus
 // Original per-frame camera alphas, converted to elapsed time for 30/60/120 Hz displays.
 const cameraAlpha=(dt:number,alpha:number)=>1-Math.pow(1-alpha,60*Math.min(.1,Math.max(0,dt)));
 const focusDistance=()=>Math.max(4.2,1.05*1.28*3.35);
-const entryDistance=()=>Math.max(.18,1.05*1.28*.5);
+// Stop just outside the opaque focused sphere, rather than crossing its front face.
+// At this distance the sphere fills the view; the replay reveal takes over.
+const entryDistance=()=>radiusFor(true,true,true)*1.08;
 const motionRates=(kind:CameraCommand['kind'])=>kind==='enter'?[.14,.14]:kind==='exit'?[.068,.074]:[.095,.1];
 // Bounded ease-out for ordinary focus toggles; interruption starts from the current view.
-const focusDuration=(kind:CameraCommand['kind'])=>kind==='focus'?.66:kind==='unfocus'?.72:0;
+const focusDuration=(kind:CameraCommand['kind'])=>kind==='enter'?.84:kind==='focus'?.66:kind==='unfocus'||kind==='exit'?.72:0;
 const focusStep=(before:number,after:number,duration:number)=>{const remaining=(t:number)=>Math.pow(Math.max(0,1-t/duration),3);const old=remaining(before);return old<=1e-9?1:1-remaining(after)/old;};
 const damp=(dt:number,rate:number)=>1-Math.exp(-rate*Math.min(.1,dt));
 function readView(camera:THREE.Camera,controls:Controls):View{
@@ -76,12 +78,15 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
   const controls=controlsRef.current;if(!controls||paused||document.hidden)return;
   const perspective=camera as THREE.PerspectiveCamera;
   const activeId=focusedId??selectedId;
+  // A new navigation command supersedes exit from the current visible view.
+  // Never jump to the saved destination first.
+  if(saved.current&&command.kind!=='enter'&&command.kind!=='exit')saved.current=null;
   if(command.seq!==handled.current){
    handled.current=command.seq;
    // Snapshot the actual current view (including roll, zoom, target), not a planned destination.
    const from=readView(camera,controls);let to:View={...from,position:from.position.clone(),target:from.target.clone(),quaternion:from.quaternion.clone(),up:from.up.clone()};
    let center:THREE.Vector3|null=null;
-   if(command.kind==='exit'&&saved.current){to=saved.current;saved.current=null;}
+   if(command.kind==='exit'){const view=saved.current;saved.current=null;if(!view){motion.current=null;controls.staticMoving=false;controls.enabled=true;onDone(command);invalidate();return;}to=view;}
    else if(command.kind==='overview'){
     preFocus.current=null;
     const {center:mapCenter,radius}=bounds(topics);const vfov=THREE.MathUtils.degToRad(perspective.fov)/2;
@@ -153,7 +158,7 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
   camera.updateMatrixWorld();
  },-.9);return null;
 }
-function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,bodies,scan,related,paused,locked,onClickTopic}:{topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;onClickTopic:(id:string)=>void}){
+function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,bodies,scan,related,paused,locked,entering,onClickTopic}:{topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;entering:boolean;onClickTopic:(id:string)=>void}){
  const group=useRef<THREE.Group>(null),mesh=useRef<THREE.Mesh>(null),material=useRef<THREE.MeshStandardMaterial>(null),label=useRef<HTMLDivElement>(null);
  const {gl,camera,size,invalidate}=useThree();
  const initial=useRef<LearningTopic['position']>([...topic.position]);
@@ -166,7 +171,7 @@ function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,
  const trail=useMemo(()=>{const geometry=new THREE.BufferGeometry();const positions=new THREE.BufferAttribute(new Float32Array(6),3).setUsage(THREE.DynamicDrawUsage);geometry.setAttribute('position',positions);const material=new THREE.LineBasicMaterial({color:'#ffffff',transparent:true,opacity:0,depthWrite:false,depthTest:false});const line=new THREE.Line(geometry,material);line.visible=false;line.frustumCulled=false;return {geometry,positions,material,line};},[]);
  const trailGoal=useRef(vector(topic)),trailOpacity=useRef(0);
  const phase=useMemo(()=>[...topic.id].reduce((s,c)=>s+c.charCodeAt(0),0)%31,[topic.id]);
- const scratch=useMemo(()=>({p:new THREE.Vector3(),other:new THREE.Vector3()}),[]);
+ const scratch=useMemo(()=>({p:new THREE.Vector3(),other:new THREE.Vector3(),ray:new THREE.Vector3(),toOther:new THREE.Vector3(),closest:new THREE.Vector3()}),[]);
  useEffect(()=>{bodies.set(topic.id,{position:shown.current,radius:bodyRadius.current});invalidate();return()=>{bodies.delete(topic.id);};},[bodies,topic.id,invalidate]);
  useEffect(()=>{invalidate();},[target,baseRadius,fadeBackground,selected,focused,related,ambient,invalidate]);
  useEffect(()=>()=>{gl.domElement.style.cursor='default';},[gl]);
@@ -187,7 +192,7 @@ function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,
   if(ambient){const angle=performance.now()*.00062+phase;shown.current.x+=Math.sin(angle*.71)*.012;shown.current.y+=Math.sin(angle)*.045;shown.current.z+=Math.cos(angle*.53)*.012;}
   group.current.position.copy(shown.current);
   bodyRadius.current+=(baseRadius-bodyRadius.current)*cameraAlpha(dt,.075);if(Math.abs(baseRadius-bodyRadius.current)<.001)bodyRadius.current=baseRadius;else anim=true;
-  mesh.current.scale.setScalar(bodyRadius.current);const body=bodies.get(topic.id);if(body)body.radius=bodyRadius.current;
+  mesh.current.scale.setScalar(bodyRadius.current);const body=bodies.get(topic.id);if(body){body.radius=bodyRadius.current;body.active=selected||focused;}
   const desiredOpacity=fadeBackground&&anyFocus&&!focused?.46:1;
   opacity.current+=(desiredOpacity-opacity.current)*damp(dt,8);if(Math.abs(desiredOpacity-opacity.current)<.003)opacity.current=desiredOpacity;else anim=true;
   const mat=material.current;mat.opacity=opacity.current;const transparent=opacity.current<.999;
@@ -205,16 +210,38 @@ function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,
    const screenRadius=pixels*bodyRadius.current/Math.max(.01,distance);
    const prominent=selected||focused,offset=Math.min(112,Math.max(34,screenRadius*.86+22))+(prominent?18:0);
    const projected=scratch.p.copy(shown.current).project(camera);
-   let desired=(projected.z>-1&&projected.z<1&&!(prominent&&screenRadius>=44)&&(!(scan.current.dragging||performance.now()<scan.current.until)||selected||focused||scan.current.labelIds?.has(topic.id)))?(prominent?.96:.78):0;
-   if(desired){const x=projected.x*size.width/2,y=projected.y*size.height/2+offset;
-    for(const [id,other] of bodies){if(id===topic.id)continue;const d=camera.position.distanceTo(other.position);if(d>=distance)continue;
-     const p=scratch.other.copy(other.position).project(camera);if(p.z<=-1||p.z>=1)continue;
-     const r=pixels*other.radius/Math.max(.01,d);const separation=Math.hypot(x-p.x*size.width/2,y-p.y*size.height/2);
-     if(separation<r+12)desired*=THREE.MathUtils.clamp((separation-r*.82)/Math.max(12,r*.18+12),0,1);
+   // Direct adaptation of original TopicLabel: view drag, screen/ray occlusion,
+   // distance-relative fade, active close-up redundancy and eased opacity.
+   const force=!!scan.current.labelIds?.has(topic.id)&&(scan.current.dragging||performance.now()<scan.current.until);
+   const show=projected.z>-1&&projected.z<1&&!entering&&!(prominent&&screenRadius>=44)&&(!scan.current.dragging||force);
+   let occlusion=0;
+   if(show&&distance>.001){const x=projected.x*size.width/2,y=projected.y*size.height/2+offset;
+    const ray=scratch.ray.copy(shown.current).sub(camera.position).multiplyScalar(1/distance);
+    for(const [id,other] of bodies){if(id===topic.id)continue;
+     const toOther=scratch.toOther.copy(other.position).sub(camera.position),d=toOther.length(),along=toOther.dot(ray);
+     const between=along>.08&&along<distance-.08&&d<distance-.08;
+     const nearActive=other.active&&d<=other.radius*2.2&&distance>d+.08;
+     if(between||nearActive){const p=scratch.other.copy(other.position).project(camera);
+      if(p.z>-1&&p.z<1){const r=pixels*other.radius*1.12/Math.max(.01,d)+(other.active?18*1.9:18);
+       const separation=Math.hypot(x-p.x*size.width/2,y-p.y*size.height/2);
+       if(separation<=r){occlusion=1;break;}
+       occlusion=Math.max(occlusion,THREE.MathUtils.clamp((r+44-separation)/44,0,1));
+      }
+     }
+     if(between){const closest=scratch.closest.copy(camera.position).addScaledVector(ray,along),perp=other.position.distanceTo(closest),r=other.radius*1.14;
+      if(perp<r+.48){const radial=THREE.MathUtils.clamp((r+.48-perp)/.48,0,1),depth=THREE.MathUtils.clamp((distance-along)/Math.max(1,distance*.35),.35,1);occlusion=Math.max(occlusion,radial*depth);}
+     }
+     if(occlusion>=.995){occlusion=1;break;}
     }
    }
-   labelOpacity.current+=(desired-labelOpacity.current)*damp(dt,desired>labelOpacity.current?10:15);if(Math.abs(desired-labelOpacity.current)<.005)labelOpacity.current=desired;else anim=true;
-   el.style.opacity=String(labelOpacity.current);el.style.transform=`translate3d(0,${-offset}px,0)`;
+   const distanceFade=1-THREE.MathUtils.clamp((distance-bodyRadius.current*4.2)/Math.max(1,bodyRadius.current*(18-4.2)),0,1);
+   const depthFade=THREE.MathUtils.lerp(prominent?.84:.68,1,distanceFade);
+   const base=force?(prominent?.98:.88):selected?.96:focused?.9:.78;
+   const occ=occlusion>=.995?0:1-occlusion*(1-.34);
+   // Preserve the original active-label minimum except when geometrically hidden.
+   const desired=show&&occ>0?Math.max(prominent?.78:0,base*depthFade*occ):0;
+   labelOpacity.current+=(desired-labelOpacity.current)*cameraAlpha(dt,desired>labelOpacity.current?.18:.24);if(Math.abs(desired-labelOpacity.current)<.005)labelOpacity.current=desired;else anim=true;
+   el.style.opacity=String(labelOpacity.current);el.style.transform=`translate3d(0,${-(show?offset:offset-2)}px,0) scale(${show&&prominent?1.04:.98})`;
   }
   if(anim)invalidate();
  },-.5);
@@ -223,7 +250,7 @@ function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,
   <mesh ref={mesh} renderOrder={10} scale={baseRadius*.58} onClick={click} onPointerOver={e=>{e.stopPropagation();gl.domElement.style.cursor='pointer';}} onPointerOut={()=>{gl.domElement.style.cursor='default';}}>
    <sphereGeometry args={[1,QUALITY[quality].segments,QUALITY[quality].segments]}/><meshStandardMaterial ref={material} color={selected?'#ddd6fe':'#b7a8ee'} emissive={focused?'#a78bfa':selected?'#8b5cf6':'#4c3f73'} emissiveIntensity={focused?.42:selected?.28:.12} roughness={.88} metalness={0} opacity={1} depthWrite depthTest/>
   </mesh>
-  <Html center position={[0,0,0]} style={{pointerEvents:'none'}} zIndexRange={[20,0]}><div ref={label} style={{opacity:0}} className={`mw2-sphere-label${selected||focused?' mw2-sphere-label-selected':''}`}>{topic.title}{topic.activeExperienceId&&<span>Experience ready</span>}</div></Html>
+  <Html center position={[0,0,0]} style={{pointerEvents:'none'}} zIndexRange={[20,0]}><div ref={label} style={{opacity:0}} className={`mw2-sphere-label${selected||focused?' mw2-sphere-label-selected':''}`}>{topic.title}</div></Html>
  </group></>;
 }
 // Fixed topology, mutable position buffers. No TubeGeometry/material allocation
@@ -383,7 +410,7 @@ export function SpaceScene({topics,edges,selectedId,focusedId,selectedRootId,com
   <TrackballControls ref={controlsRef} makeDefault noPan minDistance={.06} maxDistance={520} rotateSpeed={3.2} zoomSpeed={1.2} dynamicDampingFactor={.11} staticMoving={false}/>
   <WakeOnInput paused={paused} ambient={ambient} controlsRef={controlsRef} scan={scan}/>
   <CameraMotion topics={topics} command={command} controlsRef={controlsRef} onDone={onDone} paused={paused} bodies={bodies.current} selectedId={selectedId} focusedId={focusedId}/>
-  {topics.map(topic=><Sphere key={topic.id} topic={topic} selected={selectedId===topic.id} focused={focusedId===topic.id} anyFocus={focusedId!==null} fadeBackground={fadeBackground} quality={quality} ambient={ambient} bodies={bodies.current} scan={scan} related={related.has(topic.id)} paused={paused} locked={locked} onClickTopic={onClickTopic}/>)}
+  {topics.map(topic=><Sphere key={topic.id} topic={topic} selected={selectedId===topic.id} focused={focusedId===topic.id} anyFocus={focusedId!==null} fadeBackground={fadeBackground} quality={quality} ambient={ambient} bodies={bodies.current} scan={scan} related={related.has(topic.id)} paused={paused} locked={locked} entering={locked&&command.kind==='enter'} onClickTopic={onClickTopic}/>)}
   <RelationshipLayer edges={edges} topics={topics} bodies={bodies.current} scan={scan} active={focusedId??selectedId} anyFocus={focusedId!==null} selectedRootId={selectedRootId} paused={paused} locked={locked} onChoose={onChooseRoot}/>
  </Canvas>;
 }
