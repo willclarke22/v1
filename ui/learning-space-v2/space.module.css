@@ -56,3 +56,5 @@
 .space :is(.header,.sidebar,.details,.leftToggle,.rightToggle,.bottomComposer,.worldHeader,.worldFooter){transition:opacity .48s ease,visibility 0s linear;}
 .space[data-entering="true"] :is(.header,.sidebar,.details,.leftToggle,.rightToggle,.bottomComposer,.worldHeader,.worldFooter){opacity:0;visibility:hidden;pointer-events:none;transition:opacity .48s ease,visibility 0s linear .48s;}
 @media(prefers-reduced-motion:reduce){.space :is(.header,.sidebar,.details,.leftToggle,.rightToggle,.bottomComposer,.worldHeader,.worldFooter),.space[data-entering="true"] :is(.header,.sidebar,.details,.leftToggle,.rightToggle,.bottomComposer,.worldHeader,.worldFooter){transition:none}}
+
+.sessionStatus{display:grid;gap:6px;min-width:0;font-size:12px;color:#bdb3d1}.sessionStatus p{margin:0;overflow-wrap:anywhere}.sessionStatus button{justify-self:start;font-size:12px}
