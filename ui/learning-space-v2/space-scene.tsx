@@ -158,7 +158,7 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
   camera.updateMatrixWorld();
  },-.9);return null;
 }
-function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,bodies,scan,related,paused,locked,entering,onClickTopic}:{topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;entering:boolean;onClickTopic:(id:string)=>void}){
+function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,bodies,scan,related,paused,locked,entering,onClickTopic}:{topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;entering:boolean;onClickTopic:(id:string,x:number,y:number)=>void}){
  const group=useRef<THREE.Group>(null),mesh=useRef<THREE.Mesh>(null),material=useRef<THREE.MeshStandardMaterial>(null),label=useRef<HTMLDivElement>(null);
  const {gl,camera,size,invalidate}=useThree();
  const initial=useRef<LearningTopic['position']>([...topic.position]);
@@ -245,7 +245,7 @@ function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,
   }
   if(anim)invalidate();
  },-.5);
- const click=(e:ThreeEvent<MouseEvent>)=>{e.stopPropagation();if(!locked&&e.delta<=8)onClickTopic(topic.id);};
+ const click=(e:ThreeEvent<MouseEvent>)=>{if(e.nativeEvent.button!==0)return;e.stopPropagation();if(!locked&&e.delta<=8)onClickTopic(topic.id,e.nativeEvent.clientX,e.nativeEvent.clientY);};
  return <><primitive object={trail.line}/><group ref={group} position={initial.current}>
   <mesh ref={mesh} renderOrder={10} scale={baseRadius*.58} onClick={click} onPointerOver={e=>{e.stopPropagation();gl.domElement.style.cursor='pointer';}} onPointerOut={()=>{gl.domElement.style.cursor='default';}}>
    <sphereGeometry args={[1,QUALITY[quality].segments,QUALITY[quality].segments]}/><meshStandardMaterial ref={material} color={selected?'#ddd6fe':'#b7a8ee'} emissive={focused?'#a78bfa':selected?'#8b5cf6':'#4c3f73'} emissiveIntensity={focused?.42:selected?.28:.12} roughness={.88} metalness={0} opacity={1} depthWrite depthTest/>
@@ -383,17 +383,37 @@ function RelationshipLayer({edges,topics,bodies,scan,active,anyFocus,selectedRoo
  const visible=new Set(view.ids);
  return <>{edges.filter(e=>visible.has(e.id)).map((edge,index)=>{const a=byId.get(edge.from),b=byId.get(edge.to);return a&&b?<RootArc key={edge.id} edge={edge} from={a} to={b} bodies={bodies} active={active} anyFocus={anyFocus} variant={view.variant} stencilBit={1<<index} paused={paused} locked={locked} onChoose={onChoose}/>:null;})}</>;
 }
-// A single click is immediately actionable; only a potential triple-click needs
-// a short deferred double action. A different topic cancels the old sequence.
-type ClickSequence={id:string;count:1|2;timer:ReturnType<typeof setTimeout>};
-const firstClickWindow=280,doubleClickGrace=180;
+// Select immediately; a second left click enters the original sphere even
+// when the first click has already started moving the camera. No delayed action.
+type ClickSequence={id:string;x:number;y:number;timer:ReturnType<typeof setTimeout>};
+const clickWindow=450,anchorRadius=14;
 function clearClickSequence(pending:RefObject<ClickSequence|null>){if(pending.current)clearTimeout(pending.current.timer);pending.current=null;}
-function handleTopicClick(pending:RefObject<ClickSequence|null>,id:string,action:(id:string,kind:'select'|'focus'|'enter')=>void){
- const count=pending.current?.id===id?pending.current.count+1:1;
+function atClickAnchor(sequence:ClickSequence|null,x:number,y:number){return !!sequence&&Math.hypot(x-sequence.x,y-sequence.y)<=anchorRadius;}
+function handleTopicClick(pending:RefObject<ClickSequence|null>,id:string,x:number,y:number,action:(id:string,kind:'select'|'enter')=>void){
+ const previous=pending.current?.id===id&&atClickAnchor(pending.current,x,y)?pending.current:null;
  clearClickSequence(pending);
- if(count===1){action(id,'select');pending.current={id,count:1,timer:setTimeout(()=>clearClickSequence(pending),firstClickWindow)};}
- else if(count===2){pending.current={id,count:2,timer:setTimeout(()=>{clearClickSequence(pending);action(id,'focus');},doubleClickGrace)};}
- else action(id,'enter');
+ if(previous){action(id,'enter');return;}
+ pending.current={id,x,y,timer:setTimeout(()=>clearClickSequence(pending),clickWindow)};
+ action(id,'select');
+}
+// Capture the second stationary left click before scene hit-testing: the sphere
+// may have moved after selection. Drag, wheel, other buttons and blur cancel.
+// Right clicks are left entirely to the normal browser/TrackballControls behavior.
+function ClickSequenceInput({pending,onFollowup,locked}:{pending:RefObject<ClickSequence|null>;onFollowup:(id:string,x:number,y:number)=>void;locked:boolean}){
+ const {gl,events}=useThree();const callback=useRef(onFollowup);callback.current=onFollowup;
+ useEffect(()=>{
+  if(locked)return;
+  const canvas=gl.domElement;const surface=events.connected instanceof HTMLElement?events.connected:canvas;
+  const onSurface=(target:EventTarget|null)=>target===canvas||target===surface||target===canvas.parentElement;
+  let down:{id:number;x:number;y:number}|null=null,completed=false;
+  const cancel=()=>{down=null;completed=false;clearClickSequence(pending);};
+  const pointerDown=(e:PointerEvent)=>{completed=false;if(!onSurface(e.target)||!e.isPrimary||e.button!==0){cancel();return;}if(pending.current&&!atClickAnchor(pending.current,e.clientX,e.clientY))clearClickSequence(pending);down={id:e.pointerId,x:e.clientX,y:e.clientY};};
+  const move=(e:PointerEvent)=>{if(down?.id===e.pointerId&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>8)cancel();};
+  const up=(e:PointerEvent)=>{if(down?.id!==e.pointerId)return;completed=e.button===0&&onSurface(e.target)&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<=8;down=null;if(!completed)clearClickSequence(pending);};
+  const click=(e:MouseEvent)=>{const valid=completed;completed=false;const prior=pending.current;if(!valid||e.button!==0||!prior||!atClickAnchor(prior,e.clientX,e.clientY))return;e.stopImmediatePropagation();callback.current(prior.id,e.clientX,e.clientY);};
+  window.addEventListener('pointerdown',pointerDown,true);window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',cancel,true);window.addEventListener('blur',cancel);document.addEventListener('visibilitychange',cancel);surface.addEventListener('wheel',cancel,true);surface.addEventListener('click',click,true);
+  return()=>{window.removeEventListener('pointerdown',pointerDown,true);window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);surface.removeEventListener('wheel',cancel,true);surface.removeEventListener('click',click,true);cancel();};
+ },[gl,events.connected,locked,pending]);return null;
 }
 export function SpaceScene({topics,edges,selectedId,focusedId,selectedRootId,command,locked,paused,quality,ambient,fadeBackground,onAction,onChooseRoot,onDone}:{topics:LearningTopic[];edges:RootEdge[];selectedId:string|null;focusedId:string|null;selectedRootId:string|null;command:CameraCommand;locked:boolean;paused:boolean;quality:SceneQuality;ambient:boolean;fadeBackground:boolean;onAction:(id:string,action:'select'|'focus'|'enter')=>void;onChooseRoot:(id:string)=>void;onDone:(command:CameraCommand)=>void}){
  const controlsRef=useRef<Controls|null>(null),bodies=useRef<Bodies>(new Map()),scan=useRef<Scan>({dragging:false,until:0});
@@ -401,16 +421,20 @@ export function SpaceScene({topics,edges,selectedId,focusedId,selectedRootId,com
  const lockedRef=useRef(locked);lockedRef.current=locked;
  useEffect(()=>()=>clearClickSequence(pending),[]);
  useEffect(()=>{if(locked)clearClickSequence(pending);},[locked]);
- useEffect(()=>{clearClickSequence(pending);},[topics]);
- function onClickTopic(id:string){if(lockedRef.current)return;handleTopicClick(pending,id,(topic,action)=>{if(!lockedRef.current)actionRef.current(topic,action);});}
+ const topicIdentity=JSON.stringify(topics.map(t=>t.id));
+ useEffect(()=>{clearClickSequence(pending);},[topicIdentity]);
+ // The initial selection command is expected; unrelated navigation cancels the gesture.
+ useEffect(()=>{const p=pending.current;if(p&&(command.topicId!==p.id||(command.kind!=='select'&&command.kind!=='focus')))clearClickSequence(pending);},[command]);
+ function onClickTopic(id:string,x:number,y:number){if(lockedRef.current)return;handleTopicClick(pending,id,x,y,(topic,action)=>{if(!lockedRef.current)actionRef.current(topic,action);});}
  const related=useMemo(()=>new Set(edges.filter(e=>e.rootId===selectedRootId||e.from===(focusedId??selectedId)||e.to===(focusedId??selectedId)).flatMap(e=>[e.from,e.to])),[edges,selectedRootId,focusedId,selectedId]);
- return <Canvas camera={{position:[0,18,72],fov:50,near:.06,far:2000}} frameloop={paused?'never':'demand'} dpr={[1,QUALITY[quality].dpr]} gl={{antialias:true,stencil:true,powerPreference:'default'}} fallback={<div className='mw2-webgl-fallback'>WebGL is unavailable. You can still select and enter topics using the list.</div>}>
+ return <Canvas onPointerMissed={()=>clearClickSequence(pending)} camera={{position:[0,18,72],fov:50,near:.06,far:2000}} frameloop={paused?'never':'demand'} dpr={[1,QUALITY[quality].dpr]} gl={{antialias:true,stencil:true,powerPreference:'default'}} fallback={<div className='mw2-webgl-fallback'>WebGL is unavailable. You can still select and enter topics using the list.</div>}>
   <color attach='background' args={['#000000']}/><ambientLight intensity={1.1}/><directionalLight position={[5,5,5]} intensity={1.4}/><pointLight position={[-4,-2,4]} intensity={1.2}/>
   <Stars radius={920} depth={520} count={QUALITY[quality].stars} factor={3.15} saturation={0} fade speed={ambient?.24:0}/>
   <TrackballControls ref={controlsRef} makeDefault noPan minDistance={.06} maxDistance={520} rotateSpeed={3.2} zoomSpeed={1.2} dynamicDampingFactor={.11} staticMoving={false}/>
+  <ClickSequenceInput pending={pending} onFollowup={onClickTopic} locked={locked}/>
   <WakeOnInput paused={paused} ambient={ambient} controlsRef={controlsRef} scan={scan}/>
   <CameraMotion topics={topics} command={command} controlsRef={controlsRef} onDone={onDone} paused={paused} bodies={bodies.current} selectedId={selectedId} focusedId={focusedId}/>
   {topics.map(topic=><Sphere key={topic.id} topic={topic} selected={selectedId===topic.id} focused={focusedId===topic.id} anyFocus={focusedId!==null} fadeBackground={fadeBackground} quality={quality} ambient={ambient} bodies={bodies.current} scan={scan} related={related.has(topic.id)} paused={paused} locked={locked} entering={locked&&command.kind==='enter'} onClickTopic={onClickTopic}/>)}
-  <RelationshipLayer edges={edges} topics={topics} bodies={bodies.current} scan={scan} active={focusedId??selectedId} anyFocus={focusedId!==null} selectedRootId={selectedRootId} paused={paused} locked={locked} onChoose={onChooseRoot}/>
+  <RelationshipLayer edges={edges} topics={topics} bodies={bodies.current} scan={scan} active={focusedId??selectedId} anyFocus={focusedId!==null} selectedRootId={selectedRootId} paused={paused} locked={locked} onChoose={id=>{clearClickSequence(pending);onChooseRoot(id);}}/>
  </Canvas>;
 }

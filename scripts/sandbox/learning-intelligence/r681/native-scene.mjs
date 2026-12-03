@@ -5,14 +5,27 @@ import {nativeSourceLimit} from './freedom.mjs';
 // This is a local experimental opaque-origin iframe, NOT an OS sandbox. Screen plus CSP
 // and host token/origin checks are defense in depth, not proof of absence of exfiltration or denial of service.
 export function nativeParts(a){const scripts=[];const markup=(a.html_fragment??'').replace(/<script\s*>([\s\S]*?)<\/script\s*>/gi,(_,s)=>{scripts.push(s);return '';});if(!scripts.length||/<\s*\/?\s*script\b/i.test(markup))throw Error('Only self-contained inline classic scripts are supported');return {markup,scripts};}
+// The navigation target ATTRIBUTE is not a JavaScript identifier. Keep the
+// original broad checks for every other prohibited attribute/API and URL.
+// Check static markup plus apparent tags in script strings for target attributes;
+// do not turn a camera target assignment into an HTML navigation violation.
+function hasNavigationTarget(h){
+ const markup=h.replace(/<script\s*>[\s\S]*?<\/script\s*>/gi,'');
+ const attr=/\starget\s*=/i;
+ if(attr.test(markup))return true;
+ // Quoted attribute values may contain >, so consume them as a unit.
+ const tags=h.match(/<[A-Za-z][A-Za-z0-9:_-]*(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/g)??[];
+ return tags.some(t=>attr.test(t));
+}
 export function nativeScreen(a){const h=a.html_fragment??'',issues=[];for(const [name,re] of [
  ['active embedded document or link',/<\s*(?:iframe|frame|object|embed|base|link|meta|form|a|video|audio|source|portal|fencedframe)\b/i],
- ['navigation or active markup',/\s(?:on[a-z]+|srcdoc|srcset|ping|action|formaction|target|http-equiv)\s*=|javascript\s*:/i],
+ ['navigation or active markup',/\s(?:on[a-z]+|srcdoc|srcset|ping|action|formaction|http-equiv)\s*=|javascript\s*:/i],
  ['network, storage or worker API',/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|WebTransport|RTCPeerConnection|webkitRTCPeerConnection|sendBeacon|localStorage|sessionStorage|indexedDB|caches|serviceWorker|Worker|SharedWorker|BroadcastChannel|importScripts|showOpenFilePicker|showSaveFilePicker)\b/],
  ['navigation or dynamic execution',/\b(?:eval|Function)\b|\bimport\s*\(|\b(?:window\s*\.\s*open|document\s*\.\s*(?:cookie|domain|write|writeln))\b|\b(?:location|history)\s*(?:\.\s*[A-Za-z_$]|\[|=(?!=)|\?\.\s*[A-Za-z_$])|(?:\.\s*|\[\s*['"])(?:location|history)\b/],
  ['external resources',/\b(?:src|href|poster)\s*=\s*["']?\s*(?:https?:|\/\/|file:|javascript:)|url\s*\(\s*["']?\s*(?:https?:|\/\/|file:|javascript:)|@import\b/i],
  ['direct parent-frame access',/\b(?:window\s*\.\s*)?(?:parent|top|opener)\s*\.\s*(?:postMessage|document|location|frames|open|eval)\b/i],
  ['obfuscated escapes',/\\u[0-9a-f]{4}|\\x[0-9a-f]{2}|\b(?:atob|fromCharCode)\s*\(/i]])if(re.test(h))issues.push(name);
+ if(hasNavigationTarget(h)&&!issues.includes('navigation or active markup'))issues.push('navigation or active markup');
  if(a.delivery!=='visual'||!h||h.length>nativeSourceLimit||!h.includes('mywayRender'))issues.push('missing or oversized visual contract');if(a.resource_manifest?.length||a.resource_manifest_error)issues.push('native pilot does not load library assets');
  try{nativeParts(a);}catch(e){issues.push(e.message);}const three=/\b(?:window\s*\.\s*THREE|THREE\s*\.|data-myway-renderer\s*=\s*["']three)/.test(h);if(three&&!localThree().available)issues.push('installed Three.js core unavailable');return {identity:identity(a),code_sha256:digest(h),issues,screen_pass:issues.length===0,renderer_requirements:{three,canvas:/<canvas\b/i.test(h)},limitation:'Experimental opaque-origin native browser; heuristic screening is not a security guarantee.'};}
 const safe=x=>JSON.stringify(x).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');

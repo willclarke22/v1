@@ -15,7 +15,7 @@ assert(B_PROMPT.includes('Use whatever teaching medium best serves understanding
 assert(!B_PROMPT.includes('equally appropriate'));
 assert.equal(x.prompt,X_PROMPT+'\nActual available resources: '+JSON.stringify(renderingCapabilities()));
 assert.equal(r.calls[1].request.prompt,A_PROMPT);assert.equal(b.maxTokens,4000);assert.equal(x.maxTokens,12000);assert.deepEqual(b.schema,B_SCHEMA);assert.deepEqual(x.schema,X_SCHEMA);
-assert.equal(X_PROMPT,X_CREATIVE+'\n\n'+X_RUNTIME);assert.equal(PROMPT_VERSION,'r681-creative-adaptive-v1');
+assert.equal(X_PROMPT,X_CREATIVE+'\n\n'+X_RUNTIME);assert.equal(PROMPT_VERSION,'r681-creative-adaptive-viewport-v2');assert(X_PROMPT.includes('Immersive viewport:'));assert(X_PROMPT.includes('choose the composition, medium, pacing and interaction design freely'));
 for(const p of [b.prompt,x.prompt]){assert(!p.includes('Favor reliable, legible implementation over elaborate unsupported resources'));assert(!p.includes('R6.2B creative direction'));assert(!p.includes('R6.5B executable bridge'));}
 assert.equal(b.input.available_resources.external_assets,false);assert.deepEqual(x.input.B_authoritative,r.calls[2].result.output);
 const a=r.state.artifacts[r.turn.variants.bx],target=a.narration[1].id;

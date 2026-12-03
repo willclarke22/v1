@@ -7,16 +7,16 @@ def ffmpeg_path():
     if p:return p
     try:
         import imageio_ffmpeg
-    except ImportError:
-        # Only modify MyWay's private existing venv, never the system environment.
-        if sys.prefix==sys.base_prefix or 'r62b4-browser-runtime' not in sys.prefix:raise RuntimeError('FFmpeg unavailable (private runtime not present)')
-        subprocess.run([sys.executable,'-m','pip','install','imageio-ffmpeg==0.6.0'],check=True,timeout=120,stdout=subprocess.DEVNULL)
-        import imageio_ffmpeg
-    return imageio_ffmpeg.get_ffmpeg_exe()
+        p=imageio_ffmpeg.get_ffmpeg_exe()
+        if not Path(p).is_file():raise RuntimeError('FFmpeg executable missing')
+        return p
+    except (ImportError,RuntimeError,OSError) as e:
+        raise RuntimeError('FFmpeg unavailable; launch with -PrepareReplay') from e
 
-def render(job):
+def render(job, screenshots_only=False, fallback_reason=None):
     from playwright.sync_api import sync_playwright
-    fps=job['fps']; w=job['width']; h=job['height']; ff=ffmpeg_path(); root=Path(job['output']).parent
+    fps=job['fps']; w=job['width']; h=job['height']; ff=None if screenshots_only else ffmpeg_path(); root=Path(job['output']).parent
+    stills=[]; still_dir=root/'screenshots'; still_dir.mkdir(exist_ok=True)
     def make_parent(source):
         if not source.get('frame'):
             return '<!doctype html><html><body style="margin:0;background:#091320;color:#eef4ff;font:32px system-ui;display:grid;place-items:center;height:100vh"><main id="caption" style="max-width:85%;text-align:center"></main></body></html>'
@@ -27,7 +27,7 @@ def render(job):
     videoOnly=root/'video-only.mp4';audioFile=root/'audio.wav';samples=bytearray();timeline=[];cursor=0;blocked=[]
     cmd=[ff,'-hide_banner','-loglevel','error','-y','-f','image2pipe','-framerate',str(fps),'-vcodec','png','-i','pipe:0','-an','-c:v','libx264','-preset','fast','-crf','24','-pix_fmt','yuv420p',str(videoOnly)]
     with open(root/'ffmpeg.log','wb') as log:
-        proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stderr=log)
+        proc=None if screenshots_only else subprocess.Popen(cmd,stdin=subprocess.PIPE,stderr=log)
         try:
             with sync_playwright() as pw:
                 args=['--disable-dev-shm-usage']
@@ -46,30 +46,46 @@ def render(job):
                                 page.wait_for_function('events.some(e=>e.kind==="ready"||e.kind==="error")',timeout=20000)
                                 if page.evaluate('events.some(e=>e.kind==="error")'):raise RuntimeError('Scene initialization rejected: '+str(page.evaluate('events.find(e=>e.kind==="error")?.details?.message'))[:300])
                         count=max(1,math.ceil(cue['duration']*fps));framesize=count*24000//fps;start=cursor/fps
-                        if cue['audio']:
+                        if cue['audio'] and not screenshots_only:
                             pcm=subprocess.check_output([ff,'-hide_banner','-loglevel','error','-i',cue['audio'],'-ar','24000','-ac','1','-f','s16le','pipe:1'],timeout=20)
                             if abs(len(pcm)/48000-cue['duration'])>.15:raise RuntimeError('Measured audio differs from replay cue')
                         else:pcm=b''
                         samples.extend(pcm[:framesize*2].ljust(framesize*2,b'\0'))
                         page.evaluate('cue=>{const c=document.querySelector("#caption");c.textContent=cue.text;c.style.display=cue.audio?"none":"block";}',{'text':cue['text'],'audio':bool(cue['audio']) and visual})
-                        for i in range(count):
+                        sample_indices=sorted({0,count//2,count-1})
+                        for i in (sample_indices if screenshots_only else range(count)):
                             if visual:
                                 page.evaluate('x=>{events=[];document.querySelector("iframe").contentWindow.postMessage({channel:x.channel,kind:"render",details:{cueId:x.cue,progress:x.progress,time:x.time,playing:true}},"*");}',{'channel':source['channel'],'cue':cue['id'],'progress':min(1,i/fps/cue['duration']),'time':cue.get('source_local_start',start)+i/fps})
                                 page.wait_for_function('events.some(e=>e.kind==="render_ack"||e.kind==="error")',timeout=4000)
                                 if page.evaluate('events.some(e=>e.kind==="error")'):raise RuntimeError('Scene rendering rejected at '+cue['id']+' frame '+str(i)+': '+str(page.evaluate('events.find(e=>e.kind==="error")?.details?.message'))[:300])
                             # Worker ack precedes canvas compositor presentation. Wait two browser frames for the transferred surface.
                             if visual:page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
-                            proc.stdin.write(page.screenshot(type='png',animations='disabled',timeout=5000));cursor+=1
+                            if not screenshots_only or i in sample_indices:
+                                png=page.screenshot(type='png',animations='disabled',timeout=5000)
+                                if i in sample_indices and len(png)<=4*1024*1024 and sum(x['bytes'] for x in stills)+len(png)<=24*1024*1024:
+                                    name=f'frame-{len(stills):03d}.png'; (still_dir/name).write_bytes(png)
+                                    stills.append({'file':name,'cue_id':cue['id'],'artifact_id':source_id,'time':start+i/fps,'source_time':cue.get('source_local_start',start)+i/fps,'bytes':len(png),'sha256':hashlib.sha256(png).hexdigest()})
+                                if proc:proc.stdin.write(png)
+                        cursor+=count
                         timeline.append({'cue_id':cue['id'],'artifact_id':source_id,'artifact_sha256':source.get('artifact_sha256'),'revision_id':cue.get('revision_id'),'source_local_start':cue.get('source_local_start',start),'start':start,'end':cursor/fps,'frames':count,'source_audio_seconds':cue['duration'] if cue['audio'] else None,'audio_sha256':cue['audio_sha256'],'provider':cue['provider']})
                     if blocked:raise RuntimeError('Unexpected network request during replay')
                 finally:browser.close()
-            proc.stdin.close()
-            if proc.wait(timeout=40):raise RuntimeError('Video encoder failed')
+            if proc:
+                proc.stdin.close()
+                if proc.wait(timeout=40):raise RuntimeError('Video encoder failed')
         finally:
-            if proc.poll() is None:proc.kill();proc.wait()
-    with wave.open(str(audioFile),'wb') as a:a.setnchannels(1);a.setsampwidth(2);a.setframerate(24000);a.writeframes(samples)
-    subprocess.run([ff,'-hide_banner','-loglevel','error','-y','-i',str(videoOnly),'-i',str(audioFile),'-c:v','copy','-c:a','aac','-b:a','96k','-movflags','+faststart',str(job['output'])],check=True,timeout=40)
-    Path(job['manifest']).write_text(json.dumps({'status':'complete','kind':'independent_linear_replay_not_actual_learner_session','artifact_id':job['artifact_id'],'artifact_sha256':job['artifact_sha256'],'html_sha256':job['html_sha256'],'fps':fps,'width':w,'height':h,'frame_count':cursor,'duration_seconds':cursor/fps,'cues':timeline,'limitations':['Rendered through the restricted worker, not a capture of the live browser.','No learner clicks, pauses or probe answers are replayed. See original learner events.','Cue boundaries rounded up to the next video frame; silence pads each cue.','Supported isolated HTML/SVG and native canvas scenes (GPU capability dependent), up to 180 seconds.','Audio tracks use cached exact cue resources or silence with captions.']},indent=2),encoding='utf-8')
+            if proc and proc.poll() is None:proc.kill();proc.wait()
+    if not screenshots_only:
+        with wave.open(str(audioFile),'wb') as a:a.setnchannels(1);a.setsampwidth(2);a.setframerate(24000);a.writeframes(samples)
+        subprocess.run([ff,'-hide_banner','-loglevel','error','-y','-i',str(videoOnly),'-i',str(audioFile),'-c:v','copy','-c:a','aac','-b:a','96k','-movflags','+faststart',str(job['output'])],check=True,timeout=40)
+    Path(job['manifest']).write_text(json.dumps({'status':'screenshots_only' if screenshots_only else 'complete','reason':fallback_reason,'screenshots':stills,'kind':'independent_linear_replay_not_actual_learner_session','artifact_id':job['artifact_id'],'artifact_sha256':job['artifact_sha256'],'html_sha256':job['html_sha256'],'fps':fps,'width':w,'height':h,'frame_count':cursor,'duration_seconds':cursor/fps,'cues':timeline,'limitations':['Independent sandboxed scene replay, not a capture of the live browser.','Screenshots are sampled cue frames, not exact learner interactions; screenshot-only mode jumps between sample times.','No learner clicks, pauses or probe answers are replayed. See original learner events.','Cue boundaries rounded up to the next video frame; silence pads each cue.','Supported isolated HTML/SVG and native canvas scenes (GPU capability dependent), up to 180 seconds.','Audio tracks use cached exact cue resources or silence with captions.']},indent=2),encoding='utf-8')
 if __name__=='__main__':
-    try:render(json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')))
+    try:
+        job=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+        try:render(job)
+        except Exception as e:
+            reason=(type(e).__name__+': '+str(e))[:500]
+            # Preserve no invalid or partial video; independently sample the same scene.
+            Path(job['output']).unlink(missing_ok=True)
+            render(job,screenshots_only=True,fallback_reason=reason)
     except Exception as e:print(type(e).__name__+': '+str(e)[:600],file=sys.stderr);sys.exit(1)

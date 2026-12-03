@@ -6,3 +6,15 @@ export function selectRevision(state,root,id,enabled){const all=eligibleRevision
 export function timedPlan(plan,state,resources){let global=0;const timings={};for(const id of new Set(plan.cues.map(c=>c.artifact_id))){let local=0;timings[id]=state.artifacts[id].narration.map(n=>{const duration=resources[id]?.[n.id]?.duration??Math.max(3,n.text.length/14);if(!Number.isFinite(duration)||duration<=0)throw Error('Invalid duration');const x={id:n.id,local,duration};local+=duration;return x;});}const cues=plan.cues.map(c=>{const t=timings[c.artifact_id].find(n=>n.id===c.cue_id);const v={...c,start:global,end:global+t.duration,local_start:t.local,local_end:t.local+t.duration};global=v.end;return v;});return {...plan,cues,total:global};}
 export function atTime(plan,t){return plan.cues.find(c=>t<c.end-1e-7)??plan.cues.at(-1);}
 export function sourceTime(c,t){return Math.max(c.local_start,Math.min(c.local_end,c.local_start+t-c.start));}
+
+
+// Shared by the research workbench and the immersive learner player.
+// BEGIN SCENE_RENDER_SCHEDULER
+export function createSceneRenderScheduler({now,delay,cancel,isActive,send,interval=20}){
+ let pending=null,timer=null,lastSent=-Infinity,lastKey=null,lastChannel=null;
+ function drain(){timer=null;if(!pending)return;const job=pending;if(!isActive(job)){pending=null;return;}const wait=interval-(now()-lastSent);if(wait>0){timer=delay(drain,Math.ceil(wait));return;}pending=null;const key=JSON.stringify(job.details);if(job.channel===lastChannel&&key===lastKey&&now()-lastSent<200)return;lastSent=now();lastKey=key;lastChannel=job.channel;send(job);}
+ function request(job){pending=job;if(timer===null)drain();}
+ function clear(){if(timer!==null)cancel(timer);timer=null;pending=null;}
+ return {request,clear};
+}
+// END SCENE_RENDER_SCHEDULER

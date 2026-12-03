@@ -1,6 +1,6 @@
 import {availableContinuation} from './adaptive.mjs';
 import {learnerInspectorText} from './learner-inspector.js';
-import {compose,timedPlan,atTime,sourceTime} from './composition.mjs';
+import {compose,timedPlan,atTime,sourceTime,createSceneRenderScheduler} from './composition.mjs';
 'use strict';
 // BEGIN LAB_DIALOG
 // Trusted host UI, not a native JS dialog (Playwright auto-dismisses unhandled dialogs).
@@ -43,15 +43,7 @@ function hasVisibleVisual(){return !!(artifact?.delivery==='visual'&&ready&&!vis
 function setMarkScope(value){for(const r of document.querySelectorAll('input[name="feedbackScope"]'))r.checked=r.value===value;}
 function updateMarkButtons(){const scope=markScope(),valid=!!selection&&!!scope&&(!['visuals','both'].includes(scope)||hasVisibleVisual());$('saveMark').disabled=resourceTestTab||!valid||operation;$('saveFeedbackOnly').disabled=!valid||operation;}
 function clearMarks(){marking=false;markTool=null;markScopeExplicit=false;selection=null;drawing=null;snapshot=null;$('player').classList.remove('mark-mode');$('markLayer').setAttribute('hidden','');$('rangeLayer').hidden=true;$('feedback').hidden=true;$('timeMark').hidden=true;$('markPath').setAttribute('d','');$('mark').textContent='Mark feedback';$('mark').setAttribute('aria-pressed','false');setMarkScope(null);$('note').value='';$('reason').selectedIndex=0;updateMarkButtons();}
-// BEGIN SCENE_RENDER_SCHEDULER
-function createSceneRenderScheduler({now,delay,cancel,isActive,send,interval=20}){
- let pending=null,timer=null,lastSent=-Infinity,lastKey=null,lastChannel=null;
- function drain(){timer=null;if(!pending)return;const job=pending;if(!isActive(job)){pending=null;return;}const wait=interval-(now()-lastSent);if(wait>0){timer=delay(drain,Math.ceil(wait));return;}pending=null;const key=JSON.stringify(job.details);if(job.channel===lastChannel&&key===lastKey&&now()-lastSent<200)return;lastSent=now();lastKey=key;lastChannel=job.channel;send(job);}
- function request(job){pending=job;if(timer===null)drain();}
- function clear(){if(timer!==null)cancel(timer);timer=null;pending=null;}
- return {request,clear};
-}
-// END SCENE_RENDER_SCHEDULER
+
 const sceneRender=createSceneRenderScheduler({now:()=>performance.now(),delay:(fn,ms)=>setTimeout(fn,ms),cancel:clearTimeout,isActive:j=>ready&&j.node===$('scene')&&j.channel===channel,send:j=>j.node.contentWindow.postMessage({channel:j.channel,kind:'render',details:j.details},'*')});
 function render(){if(!artifact)return;const cue=artifact.narration[index];if(!scrubbing)$('seek').value=globalPosition();updateSeekProgress();$('time').textContent=fmt(scrubbing?Number($('seek').value):globalPosition())+' / '+fmt(plan?.total??total);$('caption').textContent=cue.text;$('caption').hidden=(!captions&&!!activeAudio[cue.id])||(artifact.delivery==='text'||visualFailed);$('textScene').textContent=cue.text;const shown=visibleStage()&&(artifact.delivery==='text'||visualFailed||ready);if(!scrubbing&&shown&&(artifact.delivery==='text'||visualFailed)&&lastCue!==cue.id){lastCue=cue.id;event('cue_presented',{possible_exposure_only:true,document_visible:true,presentation_mode:visualFailed?'narration_fallback':'text'});}if(ready)sceneRender.request({node:$('scene'),channel,details:{cueId:cue.id,progress:Math.max(0,Math.min(1,(position-offsets[index])/durations[index])),time:position,playing}});}
 function cueAt(t){return Math.max(0,offsets.findLastIndex(x=>x<=t));}

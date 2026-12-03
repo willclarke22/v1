@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$ProjectRoot='C:\Users\willc\projects\MyWay\v1-learning-experiment',[switch]$EnableLocalEmbeddings)
+param([string]$ProjectRoot='C:\Users\willc\projects\MyWay\v1-learning-experiment',[switch]$EnableLocalEmbeddings,[switch]$Live,[switch]$PrepareReplay)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $ProjectRoot).Path
 if ((Split-Path $root -Leaf) -cne 'v1-learning-experiment' -or ((& git -C $root branch --show-current | Out-String).Trim()) -cne 'myway/learning-sandbox-v3_7a') { throw 'Protected experiment branch required.' }
@@ -21,8 +21,30 @@ if(Get-NetTCPConnection -LocalPort 8880 -State Listen -ErrorAction SilentlyConti
 $node=(Get-Command node -ErrorAction Stop).Source
 $logRoot=Join-Path $root '.myway-patch-backups/r692a-replay'
 if (!(Test-Path -LiteralPath (Join-Path $logRoot 'journey.json'))) { throw 'Saved replay data missing. Apply R6.9.2A first.' }
-$process=Start-Process -FilePath $node -ArgumentList ('"'+$entry+'"') -WorkingDirectory $root -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logRoot 'server.stdout.log') -RedirectStandardError (Join-Path $logRoot 'server.stderr.log')
+$oldLive=$env:MYWAY_R693A_LIVE; $oldFreedom=$env:MYWAY_R68_FREEDOM; $oldNative=$env:MYWAY_R68_NATIVE; $oldPrompt=$env:MYWAY_R681_LEGACY_PROMPTS; $oldResources=$env:MYWAY_R65C3_RESOURCE_MODE; $oldSpeech=$env:MYWAY_SPEECH_PYTHON
+$oldReplayPython=$env:MYWAY_PYTHON; $oldBrowserPath=$env:PLAYWRIGHT_BROWSERS_PATH
+$embedding=$null; $process=$null
 try {
+    $env:MYWAY_R693A_LIVE='0'
+    if($Live){
+        $env:MYWAY_R693A_LIVE='1'; $env:MYWAY_R68_FREEDOM='1'; $env:MYWAY_R68_NATIVE='1'; $env:MYWAY_R681_LEGACY_PROMPTS='0'; $env:MYWAY_R65C3_RESOURCE_MODE='off'
+        $python=(Get-Command python -ErrorAction Stop).Source; $env:MYWAY_SPEECH_PYTHON=$python
+        if(!(Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue)){
+            $embedding=Start-Process -FilePath $python -ArgumentList @('-m','uvicorn','services.embeddings.app:app','--host','127.0.0.1','--port','8001') -WorkingDirectory $root -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logRoot 'embeddings.stdout.log') -RedirectStandardError (Join-Path $logRoot 'embeddings.stderr.log')
+        }
+        Write-Host 'Live local research enabled. No paid calls until explicit session authorization and message submission.' -ForegroundColor Cyan
+    }
+    $runtime=Join-Path $root '.myway-patch-backups/r62b4-browser-runtime'
+    if($PrepareReplay){
+        & python (Join-Path $root 'scripts/sandbox/learning-intelligence/r681/prepare-replay.py')
+        if($LASTEXITCODE -ne 0){throw 'Private replay setup failed. See output above.'}
+    }
+    $replayPython=Join-Path $runtime 'venv/Scripts/python.exe'
+    if(Test-Path -LiteralPath $replayPython -PathType Leaf){
+        $env:MYWAY_PYTHON=$replayPython; $env:PLAYWRIGHT_BROWSERS_PATH=Join-Path $runtime 'browsers'
+        Write-Host 'Using private MyWay browser replay environment.' -ForegroundColor Cyan
+    }else{Write-Warning 'Private replay environment not found. Relaunch with -PrepareReplay to enable offline recording.'}
+    $process=Start-Process -FilePath $node -ArgumentList ('"'+$entry+'"') -WorkingDirectory $root -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logRoot 'server.stdout.log') -RedirectStandardError (Join-Path $logRoot 'server.stderr.log')
     $ok=$false
     for($i=0;$i -lt 60;$i++) {
         if($process.HasExited){throw 'Replay server exited. Inspect .myway-patch-backups/r692a-replay/server.stderr.log'}
@@ -30,6 +52,11 @@ try {
         Start-Sleep -Milliseconds 250
     }
     if(!$ok){throw 'Replay server did not become ready.'}
-    Write-Host 'Saved motor neuron journey ready (read-only local playback). No model calls.' -ForegroundColor Cyan
+    Write-Host 'Learning Space ready. No model calls made at startup.' -ForegroundColor Cyan
     & (Join-Path $root 'scripts/sandbox/learning-space-v2/Start-MyWay-R691.ps1') -ProjectRoot $root -EnableLocalEmbeddings:$EnableLocalEmbeddings
-} finally { if(!$process.HasExited){Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue} }
+} finally {
+    if($process -and !$process.HasExited){Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue}
+    if($embedding -and !$embedding.HasExited){Stop-Process -Id $embedding.Id -Force -ErrorAction SilentlyContinue}
+    $env:MYWAY_R693A_LIVE=$oldLive; $env:MYWAY_R68_FREEDOM=$oldFreedom; $env:MYWAY_R68_NATIVE=$oldNative; $env:MYWAY_R681_LEGACY_PROMPTS=$oldPrompt; $env:MYWAY_R65C3_RESOURCE_MODE=$oldResources; $env:MYWAY_SPEECH_PYTHON=$oldSpeech
+    $env:MYWAY_PYTHON=$oldReplayPython; $env:PLAYWRIGHT_BROWSERS_PATH=$oldBrowserPath
+}
