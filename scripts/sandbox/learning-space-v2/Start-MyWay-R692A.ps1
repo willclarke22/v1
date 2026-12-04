@@ -20,17 +20,23 @@ if($owners.Count){for($i=0;$i -lt 30;$i++){if(!(Get-NetTCPConnection -LocalPort 
 if(Get-NetTCPConnection -LocalPort 8880 -State Listen -ErrorAction SilentlyContinue){throw 'Port 8880 still occupied; no unrelated process will be stopped.'}
 $node=(Get-Command node -ErrorAction Stop).Source
 $logRoot=Join-Path $root '.myway-patch-backups/r692a-replay'
-if (!(Test-Path -LiteralPath (Join-Path $logRoot 'journey.json'))) { throw 'Saved replay data missing. Apply R6.9.2A first.' }
+if (!(Test-Path -LiteralPath $logRoot)) { New-Item -ItemType Directory -Path $logRoot | Out-Null }
+if (!$Live -and !(Test-Path -LiteralPath (Join-Path $logRoot 'journey.json'))) { throw 'Saved replay data missing. Apply R6.9.2A first.' }
 $oldLive=$env:MYWAY_R693A_LIVE; $oldFreedom=$env:MYWAY_R68_FREEDOM; $oldNative=$env:MYWAY_R68_NATIVE; $oldPrompt=$env:MYWAY_R681_LEGACY_PROMPTS; $oldResources=$env:MYWAY_R65C3_RESOURCE_MODE; $oldSpeech=$env:MYWAY_SPEECH_PYTHON
 $oldReplayPython=$env:MYWAY_PYTHON; $oldBrowserPath=$env:PLAYWRIGHT_BROWSERS_PATH
-$embedding=$null; $process=$null
+$embedding=$null; $process=$null; $serverJob=$null
 try {
+    # Own only children started by this invocation. Windows closes this non-inherited
+    # job handle even when the dedicated PowerShell host exits without running finally.
+    if (-not ('MyWayLocalServerJob' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'MyWayLocalServerJob.cs') }
+    $serverJob=New-Object MyWayLocalServerJob
     $env:MYWAY_R693A_LIVE='0'
     if($Live){
         $env:MYWAY_R693A_LIVE='1'; $env:MYWAY_R68_FREEDOM='1'; $env:MYWAY_R68_NATIVE='1'; $env:MYWAY_R681_LEGACY_PROMPTS='0'; $env:MYWAY_R65C3_RESOURCE_MODE='off'
         $python=(Get-Command python -ErrorAction Stop).Source; $env:MYWAY_SPEECH_PYTHON=$python
         if(!(Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue)){
             $embedding=Start-Process -FilePath $python -ArgumentList @('-m','uvicorn','services.embeddings.app:app','--host','127.0.0.1','--port','8001') -WorkingDirectory $root -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logRoot 'embeddings.stdout.log') -RedirectStandardError (Join-Path $logRoot 'embeddings.stderr.log')
+            $serverJob.Add($embedding)
         }
         Write-Host 'Live local research enabled. No paid calls until explicit session authorization and message submission.' -ForegroundColor Cyan
     }
@@ -45,6 +51,7 @@ try {
         Write-Host 'Using private MyWay browser replay environment.' -ForegroundColor Cyan
     }else{Write-Warning 'Private replay environment not found. Relaunch with -PrepareReplay to enable offline recording.'}
     $process=Start-Process -FilePath $node -ArgumentList ('"'+$entry+'"') -WorkingDirectory $root -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logRoot 'server.stdout.log') -RedirectStandardError (Join-Path $logRoot 'server.stderr.log')
+    $serverJob.Add($process)
     $ok=$false
     for($i=0;$i -lt 60;$i++) {
         if($process.HasExited){throw 'Replay server exited. Inspect .myway-patch-backups/r692a-replay/server.stderr.log'}
@@ -55,6 +62,9 @@ try {
     Write-Host 'Learning Space ready. No model calls made at startup.' -ForegroundColor Cyan
     & (Join-Path $root 'scripts/sandbox/learning-space-v2/Start-MyWay-R691.ps1') -ProjectRoot $root -EnableLocalEmbeddings:$EnableLocalEmbeddings
 } finally {
+    # Closing the job also terminates descendants, not just the top-level child.
+    if($serverJob){$serverJob.Dispose()}
+    # Fallback for a newly started process if assignment failed before it joined the job.
     if($process -and !$process.HasExited){Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue}
     if($embedding -and !$embedding.HasExited){Stop-Process -Id $embedding.Id -Force -ErrorAction SilentlyContinue}
     $env:MYWAY_R693A_LIVE=$oldLive; $env:MYWAY_R68_FREEDOM=$oldFreedom; $env:MYWAY_R68_NATIVE=$oldNative; $env:MYWAY_R681_LEGACY_PROMPTS=$oldPrompt; $env:MYWAY_R65C3_RESOURCE_MODE=$oldResources; $env:MYWAY_SPEECH_PYTHON=$oldSpeech

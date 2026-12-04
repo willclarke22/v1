@@ -1,29 +1,58 @@
+// Offline prompt assembly regression: actual calls, no provider or database.
 import assert from 'node:assert/strict';
-import {B_PROMPT,X_PROMPT,X_CREATIVE,X_RUNTIME,PROMPT_VERSION} from './creative-prompts.mjs';
-import {runTurn,emptyState,recordEvent} from './pipeline.mjs';
-import {runRevision} from './revision.mjs';
-import {fixtureCall,fixtureEmbed} from '../r62b/fixture.mjs';
-import {LEARNING_B_SCHEMA as B_SCHEMA,X_SCHEMA,A_PROMPT} from './contracts.mjs';
+import {createHash,randomUUID} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {runTurn,runContinuation,emptyState,recordEvent} from './pipeline.mjs';
+import {runRevision,C_PROMPT} from './revision.mjs';
+import {fixtureEmbed} from '../r62b/fixture.mjs';import {adaptiveFixture} from './adaptive-test-fixture.mjs';
+import {A_PROMPT,LEARNING_B_SCHEMA,REVISION_B_SCHEMA,X_SCHEMA} from './contracts.mjs';
+import {B_PROMPT,X_PROMPT,NATIVE_RUNTIME,X_RUNTIME,PROMPT_VERSION} from './creative-prompts.mjs';
 import {renderingCapabilities} from './render-capabilities.mjs';
-const r=await runTurn(emptyState('prompt-check','fixture'),'How does this switch work?',{call:fixtureCall,embedFn:fixtureEmbed});
-assert.deepEqual(r.turn.call_roles,['ROUTE','A','B_DESIGN','X_IMPLEMENT']);
-const b=r.calls[2].request,x=r.calls[3].request;
-assert.equal(b.prompt,B_PROMPT);
-assert(B_PROMPT.includes('A probe is an opportunity to learn about the learner'));assert(B_PROMPT.includes('cohesive visual journey'));
-assert(X_PROMPT.includes('interaction itself can be a probe'));assert(X_PROMPT.includes('adaptive_point_id'));
-assert(B_PROMPT.includes('Use whatever teaching medium best serves understanding.'));
-assert(!B_PROMPT.includes('equally appropriate'));
-assert.equal(x.prompt,X_PROMPT+'\nActual available resources: '+JSON.stringify(renderingCapabilities()));
-assert.equal(r.calls[1].request.prompt,A_PROMPT);assert.equal(b.maxTokens,4000);assert.equal(x.maxTokens,12000);assert.deepEqual(b.schema,B_SCHEMA);assert.deepEqual(x.schema,X_SCHEMA);
-assert.equal(X_PROMPT,X_CREATIVE+'\n\n'+X_RUNTIME);assert.equal(PROMPT_VERSION,'r681-creative-adaptive-viewport-v2');assert(X_PROMPT.includes('Immersive viewport:'));assert(X_PROMPT.includes('choose the composition, medium, pacing and interaction design freely'));
-for(const p of [b.prompt,x.prompt]){assert(!p.includes('Favor reliable, legible implementation over elaborate unsupported resources'));assert(!p.includes('R6.2B creative direction'));assert(!p.includes('R6.5B executable bridge'));}
-assert.equal(b.input.available_resources.external_assets,false);assert.deepEqual(x.input.B_authoritative,r.calls[2].result.output);
-const a=r.state.artifacts[r.turn.variants.bx],target=a.narration[1].id;
-const mark=recordEvent(r.state,{artifact_id:a.id,type:'feedback',cue_id:target,time:2,details:{reason:'I got bored',feedback_scope:'both',selection:{kind:'point',artifact_id:a.id,cue_id:target,marked_time:2},target_cue_ids:[target]}});
-for(const route of ['X_ONLY','B_THEN_X','B_TEXT']){
- const v=await runRevision(r.state,mark.id,{call:async p=>{if(p.role==='C')return {output:{diagnosis_hypotheses:['Possible visual limitation'],uncertainty:'No exact frame',route,target_cue_ids:[target],implementation_mode:'segment',revision_direction:'Make change visible',runtime_speed:'none',reason:'Fixture'}};if(p.role==='B_DESIGN'){const f=(await fixtureCall(p)).output;return {output:{...f,delivery:route==='B_TEXT'?'text':'visual',narration:[{id:target,text:'Revised explanation'}]}};}return fixtureCall(p);}});
- const br=v.calls.find(c=>c.role==='B_DESIGN')?.request,xr=v.calls.find(c=>c.role==='X_IMPLEMENT')?.request;
- if(route!=='X_ONLY'){assert(br.prompt.startsWith(B_PROMPT+'\nActual available resources: '));assert.equal(br.maxTokens,4000);assert(br.prompt.includes('revise the approved cue IDs'));}else assert(!br);
- if(route!=='B_TEXT'){assert(xr.prompt.startsWith(X_PROMPT+'\nActual available resources: '));assert.equal(xr.maxTokens,12000);}else assert(!xr);
+import {budgets,nativeEnabled} from './freedom.mjs';
+import * as roles from './role-prompts.mjs';
+const file=fileURLToPath(import.meta.url);
+if(!process.argv.includes('--child')&&!process.argv.includes('--snapshot')){
+ for(const [native,baseline] of [['1','0'],['0','0'],['1','1'],['0','1']]){
+  const res=spawnSync(process.execPath,[file,'--child'],{stdio:'inherit',env:{...process.env,MYWAY_R68_FREEDOM:'1',MYWAY_R68_NATIVE:native,MYWAY_R681_LEGACY_PROMPTS:'0',MYWAY_R694A3_BASELINE_PROMPTS:baseline,MYWAY_R65C3_RESOURCE_MODE:'off'},timeout:120000});assert.equal(res.status,0,res.error?.message);
+ }console.log('PASS all four live/worker × new/comparison prompt assemblies');process.exit(0);
 }
-console.log('PASS exact new creative prompts reach normal and revision calls; schemas, budgets, B authority, A prompt, resource discovery and scoped revisions preserved. No paid calls.');
+const snapshot=process.argv.includes('--snapshot');
+const baseline=snapshot||roles.baselinePrompts;
+const caps=JSON.stringify(renderingCapabilities());const normalized=s=>s.replaceAll(caps,'<CAPABILITIES>');
+const digest=s=>createHash('sha256').update(normalized(s)).digest('hex');
+const hashes={};function save(label,calls){for(const c of calls){hashes[label+':'+c.role]=digest(c.request.prompt);assert.equal(c.request.prompt_version,PROMPT_VERSION);assert.equal(c.request.maxTokens,budgets[c.role]);}}
+const base=await runTurn(emptyState('prompt-check','fixture'),'How does the switch work?',{call:adaptiveFixture,embedFn:fixtureEmbed});
+assert.deepEqual(base.turn.call_roles,['ROUTE','A','B_DESIGN','X_IMPLEMENT']);save('turn',base.calls);
+assert.equal(base.calls[1].request.prompt,A_PROMPT);assert.equal(base.calls[2].request.prompt,B_PROMPT);assert.equal(base.calls[3].request.prompt,X_PROMPT+'\nActual available resources: '+caps);
+assert.deepEqual(base.calls[2].request.schema,LEARNING_B_SCHEMA);assert.deepEqual(base.calls[3].request.schema,X_SCHEMA);assert.deepEqual(base.calls[3].request.input.B_authoritative,base.calls[2].result.output);
+const a=base.state.artifacts[base.turn.variants.bx],target=a.narration[1].id;
+assert.equal(a.prompt_version,PROMPT_VERSION);
+const m=recordEvent(base.state,{artifact_id:a.id,type:'feedback',cue_id:target,time:2,details:{reason:'I got bored',feedback_scope:'both',selection:{kind:'point',artifact_id:a.id,cue_id:target,marked_time:2},target_cue_ids:[target]}});
+for(const [route,mode] of [['X_ONLY','segment'],['X_ONLY','integrated'],['B_THEN_X','segment'],['B_THEN_X','integrated'],['B_TEXT','segment'],['RUNTIME','segment'],['NO_CHANGE','segment']]){
+ const revision=await runRevision(base.state,m.id,{call:async p=>{if(p.role==='C')return {output:{diagnosis_hypotheses:['Fixture only'],uncertainty:'No exact frame',route,target_cue_ids:[target],implementation_mode:mode,revision_direction:'Improve the teaching',runtime_speed:route==='RUNTIME'?'0.75':'none',reason:'Fixture'}};if(p.role==='B_DESIGN'){const f=(await adaptiveFixture(p)).output;return {output:{...f,delivery:route==='B_TEXT'?'text':'visual',narration:[{id:target,text:'Revised explanation'}],adaptive_points:[]}};}return adaptiveFixture(p);}});
+ save(route+':'+mode,revision.calls);assert.equal(revision.calls[0].request.prompt,C_PROMPT);
+ const br=revision.calls.find(c=>c.role==='B_DESIGN')?.request,xr=revision.calls.find(c=>c.role==='X_IMPLEMENT')?.request;
+ if(['B_THEN_X','B_TEXT'].includes(route)){assert(br.prompt.startsWith(B_PROMPT));assert.deepEqual(br.schema,REVISION_B_SCHEMA);if(!baseline)assert(br.prompt.endsWith(roles.B_REVISION));}else assert(!br);
+ if(['B_THEN_X','X_ONLY'].includes(route)){assert(xr.prompt.startsWith(X_PROMPT));if(!baseline){assert(xr.prompt.endsWith(roles.X_REVISION));if(nativeEnabled)assert(!xr.prompt.includes('Revision adaptive contract:'));else assert(xr.prompt.includes('Revision adaptive contract:'));}}else assert(!xr);
+ assert.equal(revision.revision.prompt_version,PROMPT_VERSION);
+ if(revision.revision.artifact_id)assert.equal(revision.state.artifacts[revision.revision.artifact_id].prompt_version,PROMPT_VERSION);
+}
+// An adaptive completion uses the same A/B/X prompts without Route, independent of its UI.
+const adaptive=await runTurn(emptyState('prompt-adaptive','fixture'),'How does the switch work?',{embedFn:fixtureEmbed,call:async p=>{const r=await adaptiveFixture(p);if(p.role==='B_DESIGN')r.output.adaptive_points=[{id:'move',cue_id:'predict',purpose:'Fixture action'}];return r;}});
+const aa=adaptive.state.artifacts[adaptive.turn.variants.bx];const push=(type,details)=>recordEvent(adaptive.state,{artifact_id:aa.id,type,cue_id:'predict',time:8,client_event_id:randomUUID(),details});push('probe_start',{adaptive_point_id:'move',probe_id:'move',pause:false});const e=push('probe_submit',{adaptive_point_id:'move',probe_id:'move',attempt:{dx:5}});
+const next=await runContinuation(adaptive.state,e.id,{call:adaptiveFixture,embedFn:fixtureEmbed});save('continuation',next.calls);assert.deepEqual(next.turn.call_roles,['A','B_DESIGN','X_IMPLEMENT']);assert.equal(next.calls[0].request.prompt,A_PROMPT);assert.equal(next.calls[1].request.prompt,B_PROMPT);assert.equal(next.calls[2].request.prompt,X_PROMPT+'\nActual available resources: '+caps);
+// Exercise actual A_FOCUSED with a deterministic embedding ranking change.
+const hist=structuredClone(base.state);delete hist.semantic_index;const tid=base.turn.topic_id;
+for(let i=0;i<30;i++)hist.observations.push({id:'synthetic-history-'+String(i).padStart(2,'0'),topic_id:tid,kind:'human_learner_utterance',text:i===0?'unique earlier history target':'ordinary historical observation '+i,conditions:{fixture:true},not_human_ground_truth:true});
+const embed=async texts=>texts.map(t=>Array.from({length:32},(_,i)=>i===(t.includes('unique earlier history target')?1:0)?1:0));
+const focused=await runTurn(hist,'New question about the circuit',{embedFn:embed,call:async p=>{const r=await adaptiveFixture(p);if(p.role==='A')r.output.interpretation.more_history_needed='unique earlier history target';return r;}});
+assert(focused.turn.focused?.used);assert(focused.turn.focused.new_ids.includes('synthetic-history-00'));assert(focused.calls.some(c=>c.role==='A_FOCUSED'));save('focused',focused.calls);assert.equal(focused.calls.find(c=>c.role==='A_FOCUSED').request.prompt,A_PROMPT);
+if(snapshot){console.log(JSON.stringify(hashes));process.exit(0);}
+if(baseline){const {BASELINE_HASHES}=await import('./r694a2-prompt-hashes.mjs');assert.deepEqual(hashes,BASELINE_HASHES[nativeEnabled?'native':'worker']);assert.equal(PROMPT_VERSION,'r681-creative-adaptive-viewport-v2');}
+else{
+ assert.equal(PROMPT_VERSION,'r694a3-experience-driven-v1');assert.equal(A_PROMPT,roles.A_CORE);assert.equal(B_PROMPT,roles.B_CORE+'\n\n'+roles.B_DELIVERY);assert.equal(C_PROMPT,roles.C_CORE+'\n\n'+roles.C_CONTRACT);assert.equal(X_PROMPT,roles.X_CORE+'\n\n'+(nativeEnabled?roles.X_NATIVE_CONTRACT:X_RUNTIME));
+ assert(A_PROMPT.includes('existing learner history'));assert(A_PROMPT.includes('direct evidence of a common learner-specific mechanism'));assert(!A_PROMPT.includes('[] is often correct'));assert(B_PROMPT.includes('not a checklist of hypotheses to test'));assert(X_PROMPT.includes('make the concept itself responsive'));assert(X_PROMPT.includes('adaptive_point_id'));assert(C_PROMPT.includes('Respect requested improvements'));assert(C_PROMPT.includes('repair_required'));
+ if(nativeEnabled){assert(NATIVE_RUNTIME.includes('16 million total canvas pixels'));assert(!NATIVE_RUNTIME.includes('virtual DOM'));}else{assert(X_RUNTIME.includes('two statically declared canvases'));assert(X_RUNTIME.includes('90,000 characters'));}
+}
+console.log(`PASS ${nativeEnabled?'native':'worker'} ${baseline?'exact prior':'new'} prompts in initial turn, focused A, continuation, all five C routes, segment/integrated X; schemas, budgets and version provenance intact.`);

@@ -38,10 +38,20 @@ group('shared-root projection is separate from semantic proximity and source-iso
   const learner=t.map(x=>({...x,source:'learner'}));assert.deepEqual(projectRootEdges(learner,r,'demo'),[]);
   assert.equal(projectRootEdges(learner,[{...r[0],source:'learner',status:'supported',evidenceIds:['verified-example-id']}],'learner').length,2);
 });
-group('click arbitration mapping and no legacy imports in new route',()=>{
+group('click arbitration, empty catalog-driven startup and no legacy imports in new route',()=>{
   assert.deepEqual([1,2,3,4].map(clickAction),['select','focus','enter','enter']);
   const page=readFileSync(new URL('../../../app/learning-space/page.tsx',import.meta.url),'utf8');assert.ok(page.includes('learning-space-v2'));assert.ok(!page.includes('supabase'));
-  const ui=readFileSync(new URL('../../../ui/learning-space-v2/learning-space.tsx',import.meta.url),'utf8');assert.ok(ui.includes("useState<DataSource>('learner')"));assert.ok(ui.includes('useState<LearningTopic[]>(()=>[savedTopic()])'));assert.ok(ui.includes("id:'local-learning01-replay'"));assert.ok(ui.includes('embedding:null,activeExperienceId:SAVED_REPLAY_ID'));assert.ok(ui.includes('SavedExperience experienceId={replayTopic.activeExperienceId!}')&&ui.includes('onExit={exit}'));assert.ok(ui.includes('paused={immersive}'));assert.ok(!ui.includes('Explore demo space'));assert.ok(!ui.includes('/api/message'));assert.ok(!ui.includes('/api/bootstrap'));assert.ok(!ui.includes('localStorage'));
+  const ui=readFileSync(new URL('../../../ui/learning-space-v2/learning-space.tsx',import.meta.url),'utf8');assert.ok(ui.includes("useState<DataSource>('learner')"));
+  // Live and replay both start empty until the authoritative server catalog arrives.
+  assert.ok(ui.includes('const defaultCatalog:CatalogItem[]=[];'));
+  assert.ok(ui.includes('useState<CatalogItem[]>(defaultCatalog)'));
+  assert.ok(ui.includes('useState<LearningTopic[]>([])'));
+  assert.ok(!ui.includes('useState<LearningTopic[]>(()=>[savedTopic()])'));
+  assert.ok(ui.includes("fetch('http://127.0.0.1:8880/catalog'"));
+  assert.ok(ui.includes('setCatalog(items)'));
+  assert.ok(ui.includes("if(source==='learner'&&!entry)setTopics(catalogTopics(catalog))"));
+  // The historical replay identifier remains available for explicit read-only replay.
+  assert.ok(ui.includes("id:'local-learning01-replay'"));assert.ok(ui.includes('embedding:null,activeExperienceId:SAVED_REPLAY_ID'));assert.ok(ui.includes('SavedExperience experienceId={replayTopic.activeExperienceId!}')&&ui.includes('onExit={exit}'));assert.ok(ui.includes('paused={immersive}'));assert.ok(!ui.includes('Explore demo space'));assert.ok(!ui.includes('/api/message'));assert.ok(!ui.includes('/api/bootstrap'));assert.ok(!ui.includes('localStorage'));
 });
 // Mock only: no actual local or paid service calls.
 let calls=[];let allow=false;let model=MINILM_MODEL;let length=384;let block=null;
