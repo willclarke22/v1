@@ -38,7 +38,7 @@ try {
             $embedding=Start-Process -FilePath $python -ArgumentList @('-m','uvicorn','services.embeddings.app:app','--host','127.0.0.1','--port','8001') -WorkingDirectory $root -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logRoot 'embeddings.stdout.log') -RedirectStandardError (Join-Path $logRoot 'embeddings.stderr.log')
             $serverJob.Add($embedding)
         }
-        Write-Host 'Live local research enabled. No paid calls until explicit session authorization and message submission.' -ForegroundColor Cyan
+        Write-Host 'Live local research enabled. No session spending cap. Messages and requested/automatic continuations can incur API charges.' -ForegroundColor Cyan
     }
     $runtime=Join-Path $root '.myway-patch-backups/r62b4-browser-runtime'
     if($PrepareReplay){

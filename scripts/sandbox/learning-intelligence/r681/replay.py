@@ -1,5 +1,5 @@
 """Offline, deterministic cue replay. No learner browser or event-store access."""
-import json,sys,os,html,math,shutil,subprocess,hashlib,wave
+import json,sys,os,html,math,shutil,subprocess,hashlib,wave,time
 from pathlib import Path
 
 def ffmpeg_path():
@@ -16,7 +16,7 @@ def ffmpeg_path():
 def render(job, screenshots_only=False, fallback_reason=None):
     from playwright.sync_api import sync_playwright
     fps=job['fps']; w=job['width']; h=job['height']; ff=None if screenshots_only else ffmpeg_path(); root=Path(job['output']).parent
-    stills=[]; still_dir=root/'screenshots'; still_dir.mkdir(exist_ok=True)
+    stills=[]; sample_limit=min(72,max(1,int(job.get("sample_limit",72)))); deadline=time.monotonic()+float(job.get("video_deadline_seconds",600)) if not screenshots_only else None; still_dir=root/'screenshots'; still_dir.mkdir(exist_ok=True)
     def make_parent(source):
         if not source.get('frame'):
             return '<!doctype html><html><body style="margin:0;background:#091320;color:#eef4ff;font:32px system-ui;display:grid;place-items:center;height:100vh"><main id="caption" style="max-width:85%;text-align:center"></main></body></html>'
@@ -38,7 +38,8 @@ def render(job, screenshots_only=False, fallback_reason=None):
                 try:
                     ctx=browser.new_context(viewport={'width':w,'height':h},device_scale_factor=1,offline=True,service_workers='block');ctx.route('**/*',lambda r:(blocked.append(r.request.url[:300]),r.abort()))
                     page=ctx.new_page();current_source=None
-                    for cue in job['cues']:
+                    cue_count=len(job['cues']); selected=set(range(cue_count)) if cue_count<=sample_limit else {round(i*(cue_count-1)/(sample_limit-1)) for i in range(sample_limit)} if sample_limit>1 else {0}
+                    for cue_index,cue in enumerate(job['cues']):
                         source_id=cue.get('source_id',job['artifact_id']);source=job.get('sources',{}).get(source_id,job);visual=bool(source.get('frame'))
                         if current_source!=source_id:
                             page.set_content(make_parent(source),wait_until='load',timeout=12000);current_source=source_id
@@ -50,10 +51,11 @@ def render(job, screenshots_only=False, fallback_reason=None):
                             pcm=subprocess.check_output([ff,'-hide_banner','-loglevel','error','-i',cue['audio'],'-ar','24000','-ac','1','-f','s16le','pipe:1'],timeout=20)
                             if abs(len(pcm)/48000-cue['duration'])>.15:raise RuntimeError('Measured audio differs from replay cue')
                         else:pcm=b''
-                        samples.extend(pcm[:framesize*2].ljust(framesize*2,b'\0'))
+                        if not screenshots_only:samples.extend(pcm[:framesize*2].ljust(framesize*2,b'\0'))
                         page.evaluate('cue=>{const c=document.querySelector("#caption");c.textContent=cue.text;c.style.display=cue.audio?"none":"block";}',{'text':cue['text'],'audio':bool(cue['audio']) and visual})
-                        sample_indices=sorted({0,count//2,count-1})
+                        sample_indices=(sorted({0,count//2,count-1}) if cue_count<=sample_limit//3 else [count//2]) if cue_index in selected else []
                         for i in (sample_indices if screenshots_only else range(count)):
+                            if deadline is not None and time.monotonic()>deadline:raise RuntimeError('Video rendering time budget exceeded; preserving sampled replay instead')
                             if visual:
                                 page.evaluate('x=>{events=[];document.querySelector("iframe").contentWindow.postMessage({channel:x.channel,kind:"render",details:{cueId:x.cue,progress:x.progress,time:x.time,playing:true}},"*");}',{'channel':source['channel'],'cue':cue['id'],'progress':min(1,i/fps/cue['duration']),'time':cue.get('source_local_start',start)+i/fps})
                                 page.wait_for_function('events.some(e=>e.kind==="render_ack"||e.kind==="error")',timeout=4000)
@@ -78,11 +80,13 @@ def render(job, screenshots_only=False, fallback_reason=None):
     if not screenshots_only:
         with wave.open(str(audioFile),'wb') as a:a.setnchannels(1);a.setsampwidth(2);a.setframerate(24000);a.writeframes(samples)
         subprocess.run([ff,'-hide_banner','-loglevel','error','-y','-i',str(videoOnly),'-i',str(audioFile),'-c:v','copy','-c:a','aac','-b:a','96k','-movflags','+faststart',str(job['output'])],check=True,timeout=40)
-    Path(job['manifest']).write_text(json.dumps({'status':'screenshots_only' if screenshots_only else 'complete','reason':fallback_reason,'screenshots':stills,'kind':'independent_linear_replay_not_actual_learner_session','artifact_id':job['artifact_id'],'artifact_sha256':job['artifact_sha256'],'html_sha256':job['html_sha256'],'fps':fps,'width':w,'height':h,'frame_count':cursor,'duration_seconds':cursor/fps,'cues':timeline,'limitations':['Independent sandboxed scene replay, not a capture of the live browser.','Screenshots are sampled cue frames, not exact learner interactions; screenshot-only mode jumps between sample times.','No learner clicks, pauses or probe answers are replayed. See original learner events.','Cue boundaries rounded up to the next video frame; silence pads each cue.','Supported isolated HTML/SVG and native canvas scenes (GPU capability dependent), up to 180 seconds.','Audio tracks use cached exact cue resources or silence with captions.']},indent=2),encoding='utf-8')
+    Path(job['manifest']).write_text(json.dumps({'status':'screenshots_only' if screenshots_only else 'complete','reason':fallback_reason,'screenshots':stills,'sampled_cue_count':len({(x['artifact_id'],x['cue_id']) for x in stills}),'total_cues':len(job['cues']),'kind':'independent_linear_replay_not_actual_learner_session','artifact_id':job['artifact_id'],'artifact_sha256':job['artifact_sha256'],'html_sha256':job['html_sha256'],'fps':fps,'width':w,'height':h,'frame_count':cursor,'duration_seconds':cursor/fps,'cues':timeline,'limitations':['Independent sandboxed scene replay, not a capture of the live browser.','Screenshots are sampled cue frames, not exact learner interactions; screenshot-only mode jumps between sample times.','No learner clicks, pauses or probe answers are replayed. See original learner events.','Cue boundaries rounded up to the next video frame; silence pads each cue.','Supported isolated HTML/SVG and native canvas scenes (GPU capability dependent), Full video is bounded to 600 seconds and 72 cues; longer experiences use sampled cue frames.','Audio tracks use cached exact cue resources or silence with captions.']},indent=2),encoding='utf-8')
 if __name__=='__main__':
     try:
         job=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
-        try:render(job)
+        try:
+            if job.get('screenshots_only'):render(job,screenshots_only=True,fallback_reason='Long composition: sampled replay instead of full video')
+            else:render(job)
         except Exception as e:
             reason=(type(e).__name__+': '+str(e))[:500]
             # Preserve no invalid or partial video; independently sample the same scene.

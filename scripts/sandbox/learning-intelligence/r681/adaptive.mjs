@@ -1,6 +1,8 @@
 import {compose} from './composition.mjs';
 export function continuationCandidate(state,eventId,automatic=false){
- const e=state.events.find(e=>e.id===eventId),a=state.artifacts[e?.artifact_id],turn=state.turns.findLast(t=>t.topic_id===a?.topic_id),root=state.artifacts[turn?.variants?.bx];
+ const e=state.events.find(e=>e.id===eventId),a=state.artifacts[e?.artifact_id],turn=state.turns.findLast(t=>t.topic_id===a?.topic_id&&state.artifacts[t.variants?.bx]),root=state.artifacts[turn?.variants?.bx];
+ const later=turn?state.turns.slice(state.turns.indexOf(turn)+1).filter(t=>t.topic_id===a?.topic_id):[];
+ if(later.some(t=>t.trigger?.source_turn_id!==turn.id||t.variants?.bx))throw Error('Select a saved completion from the latest active experience.');
  if(!e||e.type!=='probe_submit'||!a||!root||a.turn_id!==turn.id||e.artifact_sha256!==a.content_sha256||!compose(state,root).cues.some(c=>c.artifact_id===a.id&&c.cue_id===e.cue_id))throw Error('Select a saved completion from the latest active experience.');
  const current=state.observations.find(o=>o.id===e.id&&o.topic_id===a.topic_id);if(!current||!state.topics.some(t=>t.id===a.topic_id))throw Error('Saved observation missing');
  const point=(a.adaptive_points??[]).find(p=>p.id===e.details?.adaptive_point_id&&p.cue_id===e.cue_id);

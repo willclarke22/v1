@@ -1,3 +1,4 @@
+import {cueAudio,savedVoice} from '../../learning-intelligence/r681/speech-delivery.mjs';
 // R692B read-only adapters for explicitly registered local R681 sessions.
 // The existing R681 composition, execution policies and verified narration readers remain authoritative.
 import fs from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';
@@ -22,7 +23,7 @@ export function execution(a,dir){if(a.delivery==='text')return {kind:'text',allo
  return automaticPolicy({...a,runtime_profile:'worker'},readReport(dir,a),false,true);
 }
 export function frameFor(a,kind,channel){if(kind==='native')return nativeFrame(a,channel);if(kind==='worker')return workerFrame(a,channel);throw Error('Scene execution not available');}
-function cached(dir,a){let pref;try{const filename=(a.revision?.id??a.turn_id)+'-delivery.json';pref=json(checkedPath(dir,filename)).effective_voice;}catch{}if(pref==='captions')return {};const choices=[...new Set([pref,'realtime-mini','realtime-full','local'].filter(v=>v==='local'||isPaid(v)))];let best={};for(const v of choices){const rows=v==='local'?localAudio(dir,a):paidAudio(dir,a,v);if(Object.keys(rows).length>Object.keys(best).length)best=rows;if(Object.keys(rows).length===a.narration.length)break;}return best;}
+function cached(dir,a){const chosen=savedVoice(dir,a,null);if(chosen)return cueAudio(dir,a,chosen);let pref;try{const filename=(a.revision?.id??a.turn_id)+'-delivery.json';pref=json(checkedPath(dir,filename)).effective_voice;}catch{}if(pref==='captions')return {};const choices=[...new Set([pref,'realtime-mini','realtime-full','local'].filter(v=>v==='local'||isPaid(v)))];let best={};for(const v of choices){const rows=v==='local'?localAudio(dir,a):paidAudio(dir,a,v);if(Object.keys(rows).length>Object.keys(best).length)best=rows;if(Object.keys(rows).length===a.narration.length)break;}return best;}
 export function buildSession(dir,sid,{audioReader=cached}={}){if(!sessionName(sid))throw Error('Invalid session ID');const state=json(checkedPath(dir,'state.json'));if(state.mode!=='real'||state.learner!==sid||!Array.isArray(state.turns)||!Array.isArray(state.topics)||!state.artifacts)throw Error('Not a matching real R681 journey');
  const costs=experienceCosts(state,dir).turns;
  const entries=[];for(const topic of state.topics){const roots=state.turns.filter(t=>t.topic_id===topic.id).map(t=>state.artifacts[t.variants?.bx]).filter(a=>a&&a.variant==='bx'&&!a.parent_id&&Array.isArray(a.narration)&&a.narration.length);if(!roots.length)continue;

@@ -13,9 +13,9 @@ import {budgets,nativeEnabled} from './freedom.mjs';
 import * as roles from './role-prompts.mjs';
 const file=fileURLToPath(import.meta.url);
 if(!process.argv.includes('--child')&&!process.argv.includes('--snapshot')){
- for(const [native,baseline] of [['1','0'],['0','0'],['1','1'],['0','1']]){
-  const res=spawnSync(process.execPath,[file,'--child'],{stdio:'inherit',env:{...process.env,MYWAY_R68_FREEDOM:'1',MYWAY_R68_NATIVE:native,MYWAY_R681_LEGACY_PROMPTS:'0',MYWAY_R694A3_BASELINE_PROMPTS:baseline,MYWAY_R65C3_RESOURCE_MODE:'off'},timeout:120000});assert.equal(res.status,0,res.error?.message);
- }console.log('PASS all four live/worker × new/comparison prompt assemblies');process.exit(0);
+ for(const [native,baseline,qualityBaseline] of [['1','0','0'],['0','0','0'],['1','0','1'],['0','0','1'],['1','1','0'],['0','1','0']]){
+  const res=spawnSync(process.execPath,[file,'--child'],{stdio:'inherit',env:{...process.env,MYWAY_R68_FREEDOM:'1',MYWAY_R68_NATIVE:native,MYWAY_R681_LEGACY_PROMPTS:'0',MYWAY_R694A3_BASELINE_PROMPTS:baseline,MYWAY_R694B1_BASELINE_PROMPTS:qualityBaseline,MYWAY_R65C3_RESOURCE_MODE:'off'},timeout:120000});assert.equal(res.status,0,res.error?.message);
+ }console.log('PASS six native/worker × current and two prior prompt profiles');process.exit(0);
 }
 const snapshot=process.argv.includes('--snapshot');
 const baseline=snapshot||roles.baselinePrompts;
@@ -50,9 +50,12 @@ const focused=await runTurn(hist,'New question about the circuit',{embedFn:embed
 assert(focused.turn.focused?.used);assert(focused.turn.focused.new_ids.includes('synthetic-history-00'));assert(focused.calls.some(c=>c.role==='A_FOCUSED'));save('focused',focused.calls);assert.equal(focused.calls.find(c=>c.role==='A_FOCUSED').request.prompt,A_PROMPT);
 if(snapshot){console.log(JSON.stringify(hashes));process.exit(0);}
 if(baseline){const {BASELINE_HASHES}=await import('./r694a2-prompt-hashes.mjs');assert.deepEqual(hashes,BASELINE_HASHES[nativeEnabled?'native':'worker']);assert.equal(PROMPT_VERSION,'r681-creative-adaptive-viewport-v2');}
+else if(roles.experienceQualityBaseline){const {BASELINE_HASHES}=await import('./r694a3-prompt-hashes.mjs');assert.deepEqual(hashes,BASELINE_HASHES[nativeEnabled?'native':'worker']);assert.equal(PROMPT_VERSION,'r694a3-experience-driven-v1');}
 else{
- assert.equal(PROMPT_VERSION,'r694a3-experience-driven-v1');assert.equal(A_PROMPT,roles.A_CORE);assert.equal(B_PROMPT,roles.B_CORE+'\n\n'+roles.B_DELIVERY);assert.equal(C_PROMPT,roles.C_CORE+'\n\n'+roles.C_CONTRACT);assert.equal(X_PROMPT,roles.X_CORE+'\n\n'+(nativeEnabled?roles.X_NATIVE_CONTRACT:X_RUNTIME));
+ assert.equal(PROMPT_VERSION,'r694b1-experience-quality-v1');assert.equal(A_PROMPT,roles.A_CORE);assert.equal(B_PROMPT,roles.B_CORE+'\n\n'+roles.B_DELIVERY);assert.equal(C_PROMPT,roles.C_CORE+'\n\n'+roles.C_CONTRACT);assert.equal(X_PROMPT,roles.X_CORE+'\n\n'+(nativeEnabled?roles.X_NATIVE_CONTRACT:X_RUNTIME));
  assert(A_PROMPT.includes('existing learner history'));assert(A_PROMPT.includes('direct evidence of a common learner-specific mechanism'));assert(!A_PROMPT.includes('[] is often correct'));assert(B_PROMPT.includes('not a checklist of hypotheses to test'));assert(X_PROMPT.includes('make the concept itself responsive'));assert(X_PROMPT.includes('adaptive_point_id'));assert(C_PROMPT.includes('Respect requested improvements'));assert(C_PROMPT.includes('repair_required'));
+ assert(A_PROMPT.includes('without prescribing a teaching sequence'));assert(B_PROMPT.includes('Imagine the learning experience itself before composing the explanation'));assert(B_PROMPT.includes('Do not assume teaching must end with a separate assessment'));assert(X_PROMPT.includes('meaningful developments within each cue'));assert(X_PROMPT.includes('Avoid unnecessary explanatory panels'));assert(C_PROMPT.includes('reconsider that approach instead of only adding elements'));
+ const prior=await import('./r694a3-role-prompts.mjs');for(const name of ['B_DELIVERY','B_REVISION','X_NATIVE_CONTRACT','X_REVISION','C_CONTRACT','ROUTE_CORE','X_EVIDENCE'])assert.equal(roles[name],prior[name]);
  if(nativeEnabled){assert(NATIVE_RUNTIME.includes('16 million total canvas pixels'));assert(!NATIVE_RUNTIME.includes('virtual DOM'));}else{assert(X_RUNTIME.includes('two statically declared canvases'));assert(X_RUNTIME.includes('90,000 characters'));}
 }
-console.log(`PASS ${nativeEnabled?'native':'worker'} ${baseline?'exact prior':'new'} prompts in initial turn, focused A, continuation, all five C routes, segment/integrated X; schemas, budgets and version provenance intact.`);
+console.log(`PASS ${nativeEnabled?'native':'worker'} ${baseline?'exact A.2 prior':roles.experienceQualityBaseline?'exact A.3 prior':'new B.1'} prompts in initial turn, focused A, continuation, all five C routes, segment/integrated X; schemas, budgets and version provenance intact.`);

@@ -1,4 +1,4 @@
-const roles=['ROUTE','A','A_FOCUSED','C','B_DESIGN','X_IMPLEMENT'];
+const roles=['ROUTE','A','A_FOCUSED','C','B_SKETCH','B_DESIGN','X_IMPLEMENT'];
 const valid=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
 export function createProgress(now=Date.now){const entries=new Map();
  const snap=t=>({request_id:t.id,status:t.status,phase:t.phase,elapsed_ms:Math.max(0,(t.ended??now())-t.started),saved:t.saved??null,calls:t.calls.map(c=>({role:c.role,status:c.status,elapsed_ms:Math.max(0,(c.ended??now())-c.started)}))});
