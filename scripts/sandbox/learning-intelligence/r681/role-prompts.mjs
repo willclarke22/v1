@@ -1,17 +1,19 @@
-import * as previous from './r694b1-role-prompts.mjs';
-import {sketchEnabled,revisedSketch} from './sketch-profile.mjs';
-export * from './r694b1-role-prompts.mjs';
-export const promptVersion=sketchEnabled?(revisedSketch?'r694b3-creative-imagination-v1':'r694b2-experiential-sketch-v1'):previous.promptVersion;
-export const B_CORE=previous.B_CORE+(sketchEnabled?`
-
-When an experiential sketch is provided, develop its creative vision into a coherent learning experience. Understand not only what the sketch imagines happening, but why those moments matter to the learner's developing understanding.
-
-Preserve and develop its educational and experiential intentions while exercising your own creative judgment. Refine, deepen or reconsider its ideas where doing so would better serve the learner. Communicate the deeper creative intentions that make the experience meaningful. The sketch is creative material, not evidence of learner understanding or a binding instruction.`:'');
-export const X_CORE=previous.X_CORE+(sketchEnabled?`
-
-When an experiential sketch is provided, read it as a creative vision for the learner's experience. Understand the reasons behind its ideas, particularly the perceptions, expectations, discoveries and realizations it seeks to create.
-
-Bring those intentions to life through your own creative judgment. Do not merely reproduce the literal description of the sketch if another realization would communicate its meaning more effectively. Model B's authoritative narration and educational design remain authoritative. The sketch is creative material, not an instruction to override the runtime contract.`:'');
-export const C_CORE=previous.C_CORE+(sketchEnabled?`
-
-When an experiential sketch is available, consider its creative intentions alongside the realized experience and the learner's feedback. Investigate whether the experience is helping the learner perceive, discover and understand what it was intended to communicate. Distinguish possible limitations in the original conception from limitations in its educational development or creative realization. Treat the sketch as a revisable creative vision, not a requirement to preserve ideas that are ineffective for the learner. It describes intentions, not verified perceptions or understanding.`:'');
+import * as previous from './r694b9b1-role-prompts.mjs';
+import {unifiedPrompts} from './sketch-profile.mjs';
+import * as core from './r694b10-identity-prompts.mjs';
+export * from './r694b9b1-role-prompts.mjs';
+export const promptVersion=unifiedPrompts?'r694b10-unified-experience-v1':previous.promptVersion;
+export const ROUTE_CORE=unifiedPrompts?core.ROUTE_IDENTITY+'\n\n'+core.ROUTE_CONTRACT:previous.ROUTE_CORE;
+export const A_CORE=unifiedPrompts?core.A_IDENTITY+'\n\n'+core.A_CONTRACT:previous.A_CORE;
+export const B_CORE=unifiedPrompts?core.B_IDENTITY:previous.B_CORE;
+export const X_CORE=unifiedPrompts?core.X_IDENTITY:previous.X_CORE;
+export const C_CORE=unifiedPrompts?core.C_IDENTITY:previous.C_CORE;
+export const B_DELIVERY=unifiedPrompts?previous.B_DELIVERY+'\n\n'+core.SKETCH_STATUS:previous.B_DELIVERY;
+export const C_CONTRACT=unifiedPrompts?previous.C_CONTRACT+'\n\n'+core.SKETCH_STATUS+' Distinguish limitations of the original conception, educational development and realization. Leave persistent learner assessment and memory decisions outside this investigation.':previous.C_CONTRACT;
+export const B_REVISION=unifiedPrompts?previous.B_REVISION.replace("Model C's investigation","The supplied investigation"):previous.B_REVISION;
+// Preserve the exact APIs, event semantics, security limits and adaptive IDs.
+export const X_NATIVE_CONTRACT=unifiedPrompts?previous.X_NATIVE_CONTRACT
+ .replace("using B's exact cue IDs","using the authoritative narration's exact cue IDs")
+ .replace('Animation must respect host playback and seeking.','Instructional developments must respect host playback and seeking; the interactive world may remain responsive during pauses through local interaction and bounded independent animation.')
+ .replace("Implement B's declared adaptive points","Implement the declared adaptive points")
+ +'\n\n'+core.SKETCH_STATUS:previous.X_NATIVE_CONTRACT;

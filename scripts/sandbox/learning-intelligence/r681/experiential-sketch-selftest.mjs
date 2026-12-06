@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 if(!process.argv.includes('--child')){
- for(const baseline of ['0','1']){const r=spawnSync(process.execPath,[fileURLToPath(import.meta.url),'--child'],{stdio:'inherit',env:{...process.env,MYWAY_R694B2_SKETCH:'1',MYWAY_R694B3_BASELINE_SKETCH:baseline,MYWAY_R68_FREEDOM:'1',MYWAY_R68_NATIVE:'1',MYWAY_R681_LEGACY_PROMPTS:'0',MYWAY_R694A3_BASELINE_PROMPTS:'0',MYWAY_R694B1_BASELINE_PROMPTS:'0',MYWAY_R65C3_RESOURCE_MODE:'off'}});assert.equal(r.status,0);}process.exit(0);
+ for(const baseline of ['0','1']){const r=spawnSync(process.execPath,[fileURLToPath(import.meta.url),'--child'],{stdio:'inherit',env:{...process.env,MYWAY_R694B2_SKETCH:'1',MYWAY_R694B10_BASELINE_PROMPTS:'1',MYWAY_R694B3_BASELINE_SKETCH:baseline,MYWAY_R68_FREEDOM:'1',MYWAY_R68_NATIVE:'1',MYWAY_R681_LEGACY_PROMPTS:'0',MYWAY_R694A3_BASELINE_PROMPTS:'0',MYWAY_R694B1_BASELINE_PROMPTS:'0',MYWAY_R65C3_RESOURCE_MODE:'off'}});assert.equal(r.status,0);}process.exit(0);
 }
 const {runTurn,runContinuation,emptyState,recordEvent}=await import('./pipeline.mjs');
 const {runRevision}=await import('./revision.mjs');

@@ -14,7 +14,7 @@ import * as roles from './role-prompts.mjs';
 const file=fileURLToPath(import.meta.url);
 if(!process.argv.includes('--child')&&!process.argv.includes('--snapshot')){
  for(const [native,baseline,qualityBaseline] of [['1','0','0'],['0','0','0'],['1','0','1'],['0','0','1'],['1','1','0'],['0','1','0']]){
-  const res=spawnSync(process.execPath,[file,'--child'],{stdio:'inherit',env:{...process.env,MYWAY_R68_FREEDOM:'1',MYWAY_R68_NATIVE:native,MYWAY_R681_LEGACY_PROMPTS:'0',MYWAY_R694A3_BASELINE_PROMPTS:baseline,MYWAY_R694B1_BASELINE_PROMPTS:qualityBaseline,MYWAY_R65C3_RESOURCE_MODE:'off'},timeout:120000});assert.equal(res.status,0,res.error?.message);
+  const res=spawnSync(process.execPath,[file,'--child'],{stdio:'inherit',env:{...process.env,MYWAY_R68_FREEDOM:'1',MYWAY_R68_NATIVE:native,MYWAY_R694B2_SKETCH:'0',MYWAY_R693A_LIVE:'0',MYWAY_R681_LEGACY_PROMPTS:'0',MYWAY_R694A3_BASELINE_PROMPTS:baseline,MYWAY_R694B1_BASELINE_PROMPTS:qualityBaseline,MYWAY_R65C3_RESOURCE_MODE:'off'},timeout:120000});assert.equal(res.status,0,res.error?.message);
  }console.log('PASS six native/worker × current and two prior prompt profiles');process.exit(0);
 }
 const snapshot=process.argv.includes('--snapshot');
