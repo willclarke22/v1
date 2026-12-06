@@ -52,6 +52,22 @@ group('click arbitration, empty catalog-driven startup and no legacy imports in 
   // B.9B refreshes the catalog even while an experience is entered, preserving existing sphere positions.
   assert.ok(ui.includes("if(source==='learner')setTopics(old=>catalogTopics(catalog).map(t=>({...t,position:old.find(v=>v.id===t.id)?.position??t.position})))"));
   assert.ok(ui.includes('const locked=busy||entry!==null;'));
+  // B.12.2: old full-viewport composer width, same form path for Enter and Send.
+  const css=readFileSync(new URL('../../../ui/learning-space-v2/space.module.css',import.meta.url),'utf8');
+  assert.match(css,/\.bottomComposer\{position:absolute;bottom:16px;left:24px;right:24px;z-index:12;max-width:56rem;/);
+  assert.ok(ui.includes('onSubmit={sendLearning}')&&ui.includes("type='submit' disabled={!canSendLearning}"));
+  const keyboard=ui.match(/onKeyDown=\{(e=>\{if\(e\.key!==\'Enter\'.*?requestSubmit\(\);\})\}/)?.[1];
+  assert.ok(keyboard,'Missing composer key handler');
+  for(const [key,shiftKey,isComposing,keyCode,repeat,canSend,prevented,submitted] of [
+    ['Enter',false,false,13,false,true,1,1],['Enter',true,false,13,false,true,0,0],
+    ['Enter',false,true,13,false,true,0,0],['Enter',false,false,229,false,true,0,0],
+    ['Enter',false,false,13,true,true,1,0],['Enter',false,false,13,false,false,1,0],
+    ['a',false,false,65,false,true,0,0]]){
+    let p=0,q=0;const event={key,shiftKey,repeat,nativeEvent:{isComposing,keyCode},preventDefault:()=>p++,currentTarget:{form:{requestSubmit:()=>q++}}};
+    // Evaluate only this repository's literal, fixed handler in the offline test.
+    const handler=new Function('canSendLearning','return '+keyboard)(canSend);handler(event);
+    assert.deepEqual([p,q],[prevented,submitted]);
+  }
   // The historical replay identifier remains available for explicit read-only replay.
   assert.ok(ui.includes("id:'local-learning01-replay'"));assert.ok(ui.includes('embedding:null,activeExperienceId:SAVED_REPLAY_ID'));assert.ok(ui.includes('SavedExperience experienceId={replayTopic.activeExperienceId!}')&&ui.includes('onExit={exit}'));assert.ok(ui.includes('paused={immersive}'));assert.ok(!ui.includes('Explore demo space'));assert.ok(!ui.includes('/api/message'));assert.ok(!ui.includes('/api/bootstrap'));assert.ok(!ui.includes('localStorage'));
 });
