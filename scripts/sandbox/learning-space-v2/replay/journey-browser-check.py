@@ -1,0 +1,24 @@
+"""Offline continuation UI validation with actual player and deterministic transport."""
+import json, pathlib, shutil, subprocess, sys
+from playwright.sync_api import sync_playwright
+here=pathlib.Path(__file__).resolve().parent
+fixture=json.loads(subprocess.check_output(['node',str(here/'exploration-browser-fixture.mjs')],text=True))
+fixture['manifest']['chapters'][0]['cues'][0]['audio']='data:audio/wav;base64,'+fixture['wav']; del fixture['wav']
+source=(here/'player.js').read_text();composition=(here/'../../learning-intelligence/r681/composition.mjs').resolve().read_text()
+# Substitute only I/O seams for this network-free harness; all playback, scene message,
+# identity checks, hold logic and evidence capture are the actual player code.
+old="import {atTime,sourceTime,createSceneRenderScheduler,createExplorationController} from '/composition.mjs';";assert old in source;source=source.replace(old,composition)
+old="const prefix=location.pathname.replace(/\\/player$/,'');const resource=p=>prefix+p;";assert old in source;source=source.replace(old,"const prefix='';const resource=p=>p;")
+old="f.src=resource('/scene/'+encodeURIComponent(c.artifact_id))+'?channel='+ch;";assert old in source;source=source.replace(old,"f.srcdoc=window.__fixture.frame.replaceAll(window.__fixture.channel,ch);")
+bootstrap="window.__fixture="+json.dumps(fixture).replace('</','<\\/')+";window.__events=[];if(!crypto.randomUUID)crypto.randomUUID=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');window.fetch=async(p,o)=>{if(p==='/manifest')return new Response(JSON.stringify(window.__fixture.manifest));if(p==='/adaptive-status')return new Response(JSON.stringify({waiting:[],completed:[],failed:[],busy:!!window.__generating,latestArtifactId:window.__fixture.manifest.chapters.at(-1).id}));if(p==='/followup'){window.__followup=JSON.parse(o.body);window.__generating=true;await new Promise(r=>window.__finish=r);const first=window.__fixture.manifest.chapters[0],next=JSON.parse(JSON.stringify(first));next.id='next-test';next.title='Next experience';for(const cue of next.cues){cue.artifact_id='next-test';cue.artifact_sha256='b'.repeat(64);}window.__fixture.manifest.chapters.push(next);window.__generating=false;return new Response(JSON.stringify({delivered:true,artifactId:'next-test'}));}if(p==='/evidence'){window.__events.push(JSON.parse(o.body));return new Response(JSON.stringify({eligible:false}));}return new Response('{}',{status:404});};"
+html=(here/'player.html').read_text().replace('<link rel="stylesheet" href="/player.css">','<style>'+(here/'player.css').read_text()+'</style>').replace('<script type="module" src="/player.js"></script>','<script>'+bootstrap+'</script><script type="module">'+source.replace('</script','<\\/script')+'</script>')
+with sync_playwright() as pw:
+    opts={'headless':True,'args':['--autoplay-policy=no-user-gesture-required']}
+    if sys.platform.startswith('linux') and shutil.which('chromium'):opts['executable_path']=shutil.which('chromium');opts['args']+=['--no-sandbox','--disable-dev-shm-usage']
+    browser=pw.chromium.launch(**opts);page=browser.new_page(viewport={'width':1000,'height':700});errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.route('**/*',lambda route:route.abort());page.set_content(html)
+    page.locator('#explorationStatus').wait_for(state='visible',timeout=10000)
+    page.locator('#seek').evaluate("e=>{e.value=e.max;e.dispatchEvent(new Event('change'))}")
+    form=page.locator('#followupForm');form.wait_for(state='visible',timeout=10000);page.locator('#followupText').fill('What happens if I move this?');page.locator('#followupSend').click();page.wait_for_function('!!window.__followup');assert page.evaluate('window.__followup.anchor.composition_root')=='test';assert page.locator('#followupSend').is_disabled();assert abs(float(page.locator('#seek').input_value())-8)<.05
+    frame=page.frame_locator('iframe');dot=frame.locator('#dot');b=dot.bounding_box();page.mouse.move(b['x']+b['width']/2,b['y']+b['height']/2);page.mouse.down();page.mouse.move(b['x']+b['width']/2+35,b['y']+b['height']/2,steps=5);page.mouse.up();assert float(dot.get_attribute('cx'))>90
+    page.evaluate('window.__finish()');page.locator('#next').wait_for(state='visible',timeout=10000);page.wait_for_function("!document.getElementById('next').disabled");assert abs(float(page.locator('#seek').input_value())-8)<.05;assert float(dot.get_attribute('cx'))>90;assert form.is_hidden();print('PASS follow-up submits anchored context, existing world stays responsive, ready chapter does not interrupt the learner')
+    page.locator('#next').click();page.wait_for_function("Number(document.getElementById('seek').value)<4");assert not errors,errors;print('PASS explicit next-part transition');browser.close()

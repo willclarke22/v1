@@ -49,7 +49,9 @@ group('click arbitration, empty catalog-driven startup and no legacy imports in 
   assert.ok(!ui.includes('useState<LearningTopic[]>(()=>[savedTopic()])'));
   assert.ok(ui.includes("fetch('http://127.0.0.1:8880/catalog'"));
   assert.ok(ui.includes('setCatalog(items)'));
-  assert.ok(ui.includes("if(source==='learner'&&!entry)setTopics(catalogTopics(catalog))"));
+  // B.9B refreshes the catalog even while an experience is entered, preserving existing sphere positions.
+  assert.ok(ui.includes("if(source==='learner')setTopics(old=>catalogTopics(catalog).map(t=>({...t,position:old.find(v=>v.id===t.id)?.position??t.position})))"));
+  assert.ok(ui.includes('const locked=busy||entry!==null;'));
   // The historical replay identifier remains available for explicit read-only replay.
   assert.ok(ui.includes("id:'local-learning01-replay'"));assert.ok(ui.includes('embedding:null,activeExperienceId:SAVED_REPLAY_ID'));assert.ok(ui.includes('SavedExperience experienceId={replayTopic.activeExperienceId!}')&&ui.includes('onExit={exit}'));assert.ok(ui.includes('paused={immersive}'));assert.ok(!ui.includes('Explore demo space'));assert.ok(!ui.includes('/api/message'));assert.ok(!ui.includes('/api/bootstrap'));assert.ok(!ui.includes('localStorage'));
 });
