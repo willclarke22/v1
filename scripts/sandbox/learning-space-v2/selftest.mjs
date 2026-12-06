@@ -48,7 +48,7 @@ group('click arbitration, empty catalog-driven startup and no legacy imports in 
   assert.ok(ui.includes('useState<LearningTopic[]>([])'));
   assert.ok(!ui.includes('useState<LearningTopic[]>(()=>[savedTopic()])'));
   assert.ok(ui.includes("fetch('http://127.0.0.1:8880/catalog'"));
-  assert.ok(ui.includes('setCatalog(items)'));
+  assert.ok(ui.includes('applyCatalog(items)'));assert.ok(ui.includes('updateReadyChapters(previous,items,old)'));
   // B.9B refreshes the catalog even while an experience is entered, preserving existing sphere positions.
   assert.ok(ui.includes("if(source==='learner')setTopics(old=>catalogTopics(catalog).map(t=>({...t,position:old.find(v=>v.id===t.id)?.position??t.position})))"));
   assert.ok(ui.includes('const locked=busy||entry!==null;'));

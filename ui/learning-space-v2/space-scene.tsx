@@ -158,7 +158,7 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
   camera.updateMatrixWorld();
  },-.9);return null;
 }
-function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,bodies,scan,related,paused,locked,entering,onClickTopic,discoveryOverlay}:{topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;entering:boolean;discoveryOverlay?:ReactNode;onClickTopic:(id:string,x:number,y:number)=>void}){
+function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,bodies,scan,related,paused,locked,entering,onClickTopic,discoveryOverlay,ready,onReady}:{topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;entering:boolean;discoveryOverlay?:ReactNode;ready:boolean;onReady:()=>void;onClickTopic:(id:string,x:number,y:number)=>void}){
  const group=useRef<THREE.Group>(null),mesh=useRef<THREE.Mesh>(null),material=useRef<THREE.MeshStandardMaterial>(null),label=useRef<HTMLDivElement>(null);
  const {gl,camera,size,invalidate}=useThree();
  const initial=useRef<LearningTopic['position']>([...topic.position]);
@@ -208,6 +208,7 @@ function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,
    const distance=camera.position.distanceTo(shown.current),perspective=camera as THREE.PerspectiveCamera;
    const pixels=size.height*.5/Math.tan(THREE.MathUtils.degToRad(perspective.fov)*.5)*perspective.zoom;
    const screenRadius=pixels*bodyRadius.current/Math.max(.01,distance);
+   if(readyMarker.current){readyMarker.current.style.transform=`translate3d(${Math.min(115,Math.max(20,screenRadius*.72))}px,${-Math.min(115,Math.max(20,screenRadius*.72))}px,0)`;}
    const prominent=selected||focused,offset=Math.min(112,Math.max(34,screenRadius*.86+22))+(prominent?18:0);
    const projected=scratch.p.copy(shown.current).project(camera);
    // Direct adaptation of original TopicLabel: view drag, screen/ray occlusion,
@@ -245,12 +246,14 @@ function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,
   }
   if(anim)invalidate();
  },-.5);
+ const readyMarker=useRef<HTMLButtonElement>(null);
  const click=(e:ThreeEvent<MouseEvent>)=>{if(e.nativeEvent.button!==0)return;e.stopPropagation();if(!locked&&e.delta<=8)onClickTopic(topic.id,e.nativeEvent.clientX,e.nativeEvent.clientY);};
  return <><primitive object={trail.line}/><group ref={group} position={initial.current}>
   <mesh ref={mesh} renderOrder={10} scale={baseRadius*.58} onClick={click} onPointerOver={e=>{e.stopPropagation();gl.domElement.style.cursor='pointer';}} onPointerOut={()=>{gl.domElement.style.cursor='default';}}>
    <sphereGeometry args={[1,QUALITY[quality].segments,QUALITY[quality].segments]}/><meshStandardMaterial ref={material} color={selected?'#ddd6fe':'#b7a8ee'} emissive={focused?'#a78bfa':selected?'#8b5cf6':'#4c3f73'} emissiveIntensity={focused?.42:selected?.28:.12} roughness={.88} metalness={0} opacity={1} depthWrite depthTest/>
   </mesh>
   <Html center position={[0,0,0]} style={{pointerEvents:'none'}} zIndexRange={[20,0]}><div ref={label} style={{opacity:0}} className={`mw2-sphere-label${selected||focused?' mw2-sphere-label-selected':''}`}>{topic.title}</div></Html>
+  {ready&&!entering&&<Html center position={[0,0,0]} zIndexRange={[24,21]} style={{pointerEvents:'none'}}><button ref={readyMarker} type="button" className="mw2-ready-marker" aria-label={`${topic.title}: new chapter ready`} title="New chapter ready" onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();if(!locked)onReady();}}>✦</button></Html>}
   {discoveryOverlay&&<Html center position={[0,0,0]} zIndexRange={[8,7]} style={{pointerEvents:"none"}}>{discoveryOverlay}</Html>}
  </group></>;
 }
@@ -416,7 +419,7 @@ function ClickSequenceInput({pending,onFollowup,locked}:{pending:RefObject<Click
   return()=>{window.removeEventListener('pointerdown',pointerDown,true);window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);surface.removeEventListener('wheel',cancel,true);surface.removeEventListener('click',click,true);cancel();};
  },[gl,events.connected,locked,pending]);return null;
 }
-export function SpaceScene({topics,edges,selectedId,focusedId,selectedRootId,command,locked,paused,quality,ambient,fadeBackground,onAction,onChooseRoot,onDone,discoveryOverlay}:{topics:LearningTopic[];edges:RootEdge[];selectedId:string|null;focusedId:string|null;selectedRootId:string|null;command:CameraCommand;locked:boolean;paused:boolean;quality:SceneQuality;ambient:boolean;fadeBackground:boolean;onAction:(id:string,action:'select'|'focus'|'enter')=>void;onChooseRoot:(id:string)=>void;onDone:(command:CameraCommand)=>void;discoveryOverlay?:{topicId:string;node:ReactNode}}){
+export function SpaceScene({topics,edges,selectedId,focusedId,selectedRootId,command,locked,paused,quality,ambient,fadeBackground,onAction,onChooseRoot,onDone,discoveryOverlay,readyTopicIds,onReadyTopic}:{topics:LearningTopic[];edges:RootEdge[];selectedId:string|null;focusedId:string|null;selectedRootId:string|null;command:CameraCommand;locked:boolean;paused:boolean;quality:SceneQuality;ambient:boolean;fadeBackground:boolean;onAction:(id:string,action:'select'|'focus'|'enter')=>void;onChooseRoot:(id:string)=>void;onDone:(command:CameraCommand)=>void;discoveryOverlay?:{topicId:string;node:ReactNode};readyTopicIds:string[];onReadyTopic:(id:string)=>void}){
  const controlsRef=useRef<Controls|null>(null),bodies=useRef<Bodies>(new Map()),scan=useRef<Scan>({dragging:false,until:0});
  const pending=useRef<ClickSequence|null>(null);const actionRef=useRef(onAction);actionRef.current=onAction;
  const lockedRef=useRef(locked);lockedRef.current=locked;
@@ -435,7 +438,7 @@ export function SpaceScene({topics,edges,selectedId,focusedId,selectedRootId,com
   <ClickSequenceInput pending={pending} onFollowup={onClickTopic} locked={locked}/>
   <WakeOnInput paused={paused} ambient={ambient} controlsRef={controlsRef} scan={scan}/>
   <CameraMotion topics={topics} command={command} controlsRef={controlsRef} onDone={onDone} paused={paused} bodies={bodies.current} selectedId={selectedId} focusedId={focusedId}/>
-  {topics.map(topic=><Sphere key={topic.id} topic={topic} selected={selectedId===topic.id} focused={focusedId===topic.id} anyFocus={focusedId!==null} fadeBackground={fadeBackground} quality={quality} ambient={ambient} bodies={bodies.current} scan={scan} related={related.has(topic.id)} paused={paused} locked={locked} entering={locked&&command.kind==='enter'} onClickTopic={onClickTopic} discoveryOverlay={discoveryOverlay?.topicId===topic.id?discoveryOverlay.node:undefined}/>)}
+  {topics.map(topic=><Sphere key={topic.id} topic={topic} selected={selectedId===topic.id} focused={focusedId===topic.id} anyFocus={focusedId!==null} fadeBackground={fadeBackground} quality={quality} ambient={ambient} bodies={bodies.current} scan={scan} related={related.has(topic.id)} paused={paused} locked={locked} entering={locked&&command.kind==='enter'} onClickTopic={onClickTopic} ready={readyTopicIds.includes(topic.id)} onReady={()=>onReadyTopic(topic.id)} discoveryOverlay={discoveryOverlay?.topicId===topic.id?discoveryOverlay.node:undefined}/>)}
   <RelationshipLayer edges={edges} topics={topics} bodies={bodies.current} scan={scan} active={focusedId??selectedId} anyFocus={focusedId!==null} selectedRootId={selectedRootId} paused={paused} locked={locked} onChoose={id=>{clearClickSequence(pending);onChooseRoot(id);}}/>
  </Canvas>;
 }

@@ -4,13 +4,16 @@ import styles from './space.module.css';
 export const SAVED_REPLAY_ID='learning01-saved-replay';
 const ORIGIN='http://127.0.0.1:8880';
 type ReplayState='loading'|'ready'|'error';
+export type FollowupRequest={text:string;request_id:string;anchor:Record<string,unknown>};
 // The frame is laid out at its real viewport size but inert and invisible while warming.
 // The trusted player runs generated scenes in the unchanged opaque-origin sandbox.
-export default function SavedExperience({experienceId,title,active,onState,onExit,onChapter}:{experienceId:string;title:string;active:boolean;onState:(state:ReplayState)=>void;onExit:()=>void;onChapter:(title:string)=>void}){
- const frame=useRef<HTMLIFrameElement>(null),[state,setState]=useState<ReplayState>('loading'),exitRef=useRef(onExit);
+export default function SavedExperience({experienceId,title,active,onState,onExit,onChapter,onFollowup}:{experienceId:string;title:string;active:boolean;onState:(state:ReplayState)=>void;onExit:()=>void;onChapter:(title:string)=>void;onFollowup:(experienceId:string,request:FollowupRequest)=>boolean}){
+ const frame=useRef<HTMLIFrameElement>(null),[state,setState]=useState<ReplayState>('loading'),exitRef=useRef(onExit),followupRef=useRef(onFollowup),activeRef=useRef(active);
+ followupRef.current=onFollowup;activeRef.current=active;
  useEffect(()=>{exitRef.current=onExit;},[onExit]);
  useEffect(()=>{const change=(next:ReplayState)=>{setState(next);onState(next);};let timer=window.setTimeout(()=>change('error'),18000);
   const receive=(e:MessageEvent)=>{if(e.origin!==ORIGIN||e.source!==frame.current?.contentWindow||e.data?.release!=='R6.9.2A')return;
+   if(e.data.kind==='myway-replay-followup'){const r=e.data.request;const accepted=activeRef.current&&e.data.experienceId===experienceId&&typeof r?.text==='string'&&r.text.trim().length>0&&r.text.length<=4000&&typeof r.request_id==='string'&&/^[a-f0-9-]{36}$/i.test(r.request_id)&&r.anchor&&typeof r.anchor==='object'&&followupRef.current(experienceId,r);frame.current?.contentWindow?.postMessage({kind:'myway-replay-followup-ack',release:'R6.9.2A',request_id:r?.request_id,accepted:!!accepted},ORIGIN);return;}
    if(e.data.kind==='myway-replay-ready'){clearTimeout(timer);change('ready');}else if(e.data.kind==='myway-replay-error'){clearTimeout(timer);change('error');}else if(e.data.kind==='myway-replay-exit')exitRef.current();else if(e.data.kind==='myway-replay-chapter'&&typeof e.data.title==='string'&&e.data.title.length<=500)onChapter(e.data.title);};
   window.addEventListener('message',receive);return()=>{clearTimeout(timer);window.removeEventListener('message',receive);};
  },[experienceId,onChapter,onState]);
