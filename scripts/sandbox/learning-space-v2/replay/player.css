@@ -44,3 +44,6 @@ main > :not(#stage){flex:0 0 auto;min-width:0}
 
 /* Non-interactive accounting overlay; never takes space away from the scene. */
 #generationCost{position:absolute;z-index:4;top:8px;left:8px;padding:5px 9px;max-width:calc(100% - 16px);border-radius:8px;background:#14101ddc;color:#d9cbed;font-size:11px;font-variant-numeric:tabular-nums;pointer-events:none}#generationCost[hidden]{display:none}#revisionList small{color:#bcacd8;font-variant-numeric:tabular-nums}
+
+/* R6.9.4B.9A: unobtrusive transport state, separate from generation status. */
+#explorationStatus{position:absolute;bottom:12px;right:12px;z-index:5;max-width:min(80%,360px);padding:6px 10px;border-radius:8px;background:rgba(15,24,37,.9);color:#dce8f5;font-size:12px;pointer-events:none}#explorationStatus[hidden]{display:none}
