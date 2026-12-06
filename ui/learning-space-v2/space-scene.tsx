@@ -1,7 +1,7 @@
 'use client';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, TrackballControls, Stars } from '@react-three/drei';
-import { useEffect, useMemo, useRef, useState, type ElementRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type ElementRef, type RefObject, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { type LearningTopic, type RootEdge } from '@/lib/learning-space-v2/space-core.mjs';
 
@@ -158,7 +158,7 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
   camera.updateMatrixWorld();
  },-.9);return null;
 }
-function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,bodies,scan,related,paused,locked,entering,onClickTopic}:{topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;entering:boolean;onClickTopic:(id:string,x:number,y:number)=>void}){
+function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,bodies,scan,related,paused,locked,entering,onClickTopic,discoveryOverlay}:{topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;entering:boolean;discoveryOverlay?:ReactNode;onClickTopic:(id:string,x:number,y:number)=>void}){
  const group=useRef<THREE.Group>(null),mesh=useRef<THREE.Mesh>(null),material=useRef<THREE.MeshStandardMaterial>(null),label=useRef<HTMLDivElement>(null);
  const {gl,camera,size,invalidate}=useThree();
  const initial=useRef<LearningTopic['position']>([...topic.position]);
@@ -251,6 +251,7 @@ function Sphere({topic,selected,focused,anyFocus,fadeBackground,quality,ambient,
    <sphereGeometry args={[1,QUALITY[quality].segments,QUALITY[quality].segments]}/><meshStandardMaterial ref={material} color={selected?'#ddd6fe':'#b7a8ee'} emissive={focused?'#a78bfa':selected?'#8b5cf6':'#4c3f73'} emissiveIntensity={focused?.42:selected?.28:.12} roughness={.88} metalness={0} opacity={1} depthWrite depthTest/>
   </mesh>
   <Html center position={[0,0,0]} style={{pointerEvents:'none'}} zIndexRange={[20,0]}><div ref={label} style={{opacity:0}} className={`mw2-sphere-label${selected||focused?' mw2-sphere-label-selected':''}`}>{topic.title}</div></Html>
+  {discoveryOverlay&&<Html center position={[0,0,0]} zIndexRange={[8,7]} style={{pointerEvents:"none"}}>{discoveryOverlay}</Html>}
  </group></>;
 }
 // Fixed topology, mutable position buffers. No TubeGeometry/material allocation
@@ -415,7 +416,7 @@ function ClickSequenceInput({pending,onFollowup,locked}:{pending:RefObject<Click
   return()=>{window.removeEventListener('pointerdown',pointerDown,true);window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);surface.removeEventListener('wheel',cancel,true);surface.removeEventListener('click',click,true);cancel();};
  },[gl,events.connected,locked,pending]);return null;
 }
-export function SpaceScene({topics,edges,selectedId,focusedId,selectedRootId,command,locked,paused,quality,ambient,fadeBackground,onAction,onChooseRoot,onDone}:{topics:LearningTopic[];edges:RootEdge[];selectedId:string|null;focusedId:string|null;selectedRootId:string|null;command:CameraCommand;locked:boolean;paused:boolean;quality:SceneQuality;ambient:boolean;fadeBackground:boolean;onAction:(id:string,action:'select'|'focus'|'enter')=>void;onChooseRoot:(id:string)=>void;onDone:(command:CameraCommand)=>void}){
+export function SpaceScene({topics,edges,selectedId,focusedId,selectedRootId,command,locked,paused,quality,ambient,fadeBackground,onAction,onChooseRoot,onDone,discoveryOverlay}:{topics:LearningTopic[];edges:RootEdge[];selectedId:string|null;focusedId:string|null;selectedRootId:string|null;command:CameraCommand;locked:boolean;paused:boolean;quality:SceneQuality;ambient:boolean;fadeBackground:boolean;onAction:(id:string,action:'select'|'focus'|'enter')=>void;onChooseRoot:(id:string)=>void;onDone:(command:CameraCommand)=>void;discoveryOverlay?:{topicId:string;node:ReactNode}}){
  const controlsRef=useRef<Controls|null>(null),bodies=useRef<Bodies>(new Map()),scan=useRef<Scan>({dragging:false,until:0});
  const pending=useRef<ClickSequence|null>(null);const actionRef=useRef(onAction);actionRef.current=onAction;
  const lockedRef=useRef(locked);lockedRef.current=locked;
@@ -434,7 +435,7 @@ export function SpaceScene({topics,edges,selectedId,focusedId,selectedRootId,com
   <ClickSequenceInput pending={pending} onFollowup={onClickTopic} locked={locked}/>
   <WakeOnInput paused={paused} ambient={ambient} controlsRef={controlsRef} scan={scan}/>
   <CameraMotion topics={topics} command={command} controlsRef={controlsRef} onDone={onDone} paused={paused} bodies={bodies.current} selectedId={selectedId} focusedId={focusedId}/>
-  {topics.map(topic=><Sphere key={topic.id} topic={topic} selected={selectedId===topic.id} focused={focusedId===topic.id} anyFocus={focusedId!==null} fadeBackground={fadeBackground} quality={quality} ambient={ambient} bodies={bodies.current} scan={scan} related={related.has(topic.id)} paused={paused} locked={locked} entering={locked&&command.kind==='enter'} onClickTopic={onClickTopic}/>)}
+  {topics.map(topic=><Sphere key={topic.id} topic={topic} selected={selectedId===topic.id} focused={focusedId===topic.id} anyFocus={focusedId!==null} fadeBackground={fadeBackground} quality={quality} ambient={ambient} bodies={bodies.current} scan={scan} related={related.has(topic.id)} paused={paused} locked={locked} entering={locked&&command.kind==='enter'} onClickTopic={onClickTopic} discoveryOverlay={discoveryOverlay?.topicId===topic.id?discoveryOverlay.node:undefined}/>)}
   <RelationshipLayer edges={edges} topics={topics} bodies={bodies.current} scan={scan} active={focusedId??selectedId} anyFocus={focusedId!==null} selectedRootId={selectedRootId} paused={paused} locked={locked} onChoose={id=>{clearClickSequence(pending);onChooseRoot(id);}}/>
  </Canvas>;
 }
