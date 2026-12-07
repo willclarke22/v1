@@ -17,7 +17,7 @@ export const LIVE_SESSION='space-live';
 const hex=()=>randomBytes(32).toString('hex');
 const equals=(a,b)=>typeof a==='string'&&/^[a-f0-9]{64}$/.test(a)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s);
-const defaults={ROUTE:'gpt-6-luna',A:'gpt-6-luna',B_DESIGN:'gpt-6.1-terra',X_IMPLEMENT:'gpt-6.1-terra',B_CREATE:'gpt-6.1-terra'};
+const defaults={ROUTE:'gpt-6-luna',A:'gpt-6.2-sol',B_DESIGN:'gpt-6.1-terra',X_IMPLEMENT:'gpt-6.1-terra',B_CREATE:'gpt-6.2-sol'};
 export async function createLiveBridge({output,engineOptions={},enabled=false,automaticRecovery=true,automaticDelay=1800,unmetered=false,unifiedCreator=unmetered&&process.env.MYWAY_R694B13_LEGACY_CREATOR!=='1'}={}){
  if(!enabled)return null;
  if(profile!=='native-browser-pilot')throw Error('Live Learning Space requires the existing native-browser research profile');
