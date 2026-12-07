@@ -21,22 +21,24 @@ export function inspectionMessages(inspection){if(!inspection||!Array.isArray(in
 const withoutImages=({images,...report})=>report;
 // Host-driven bounded loop. Every paid request is still invoked and recorded separately.
 // No private reasoning state is claimed to persist; original context and exact draft are resupplied.
-export async function createInspected({invoke,input,prompt,inspect=inspectPreview,onInspection=()=>{},onPhase=()=>{},rounds=INSPECTION_ROUNDS,accept=()=>{}}){
+export async function createInspected({invoke,input,prompt,inspect=inspectPreview,onInspection=()=>{},onPhase=()=>{},rounds=INSPECTION_ROUNDS,accept=()=>{},initialDraft=null,onCheckpoint=()=>{}}){
  if(!Number.isInteger(rounds)||rounds<1||rounds>INSPECTION_ROUNDS)throw Error('Invalid inspection round limit');
- const p=prompt+INSPECTION_PROMPT;let draft=await invoke(CREATOR_ROLE,input,p,INSPECTED_CREATOR_SCHEMA,CREATOR_BUDGET);inspectCandidate(draft);accept(draft);
+ const p=prompt+INSPECTION_PROMPT;let draft=initialDraft??await invoke(CREATOR_ROLE,input,p,INSPECTED_CREATOR_SCHEMA,CREATOR_BUDGET);inspectCandidate(draft);accept(draft);
  if(draft.delivery==='text')return {...validateCreation(draft),inspection:{version:INSPECTION_VERSION,status:'not_applicable_text',review_calls:0}};
- let reviews=0,refinements=0,report=null,finalStatus='',previousRendered=null,priorDecision=null;
+ let reviews=0,refinements=0,report=null,finalStatus='',previousRendered=null,priorDecision=null,recoveryReason=null;
+ try{
  for(let i=0;i<=rounds;i++){
   onPhase('creator_preview');report=await inspect(draft);if(!report||!['rendered','scene_failed','unavailable'].includes(report.status)||!Array.isArray(report.images))throw Error('Invalid inspection tool result');
   onInspection({version:INSPECTION_VERSION,round:i+1,draft_sha256:hash(JSON.stringify(draft)),report:withoutImages(report),images:report.images});
   if(report.status==='unavailable'){if(!previousRendered)throw Error('Visual inspection unavailable; draft retained in trace. '+String(report.reason??'Prepare the private browser runtime with -PrepareReplay').slice(0,300));draft=previousRendered.draft;finalStatus='previous_rendered_draft_retained';break;}
-  if(report.status==='rendered')previousRendered={draft,report};
+  if(report.status==='rendered'){previousRendered={draft,report};onCheckpoint({draft_sha256:hash(JSON.stringify(draft)),round:i+1,status:'rendered',simulated_only:true});}
   if(i===rounds){if(report.status!=='rendered')throw Error('Final visual preview failed after bounded refinements');finalStatus='refined_and_rendered';break;}
   const reviewPrompt=p+'\nInspection response: return decision keep with experience null, or revise with a complete replacement experience. Keep the same creative identity and original task. You may change narration and visuals together unless a revision constraint says otherwise. Use the actual rendered evidence, not hypothetical appearance. If scene_failed, repair it. No more than two review calls.';
-  const response=await invoke(CREATOR_ROLE,input,reviewPrompt,REVIEW_SCHEMA,CREATOR_BUDGET,{inspection:{round:i+1,draft,report:{...withoutImages(report),previous_review:priorDecision},images:report.images}});reviews++;
+  reviews++;const response=await invoke(CREATOR_ROLE,input,reviewPrompt,REVIEW_SCHEMA,CREATOR_BUDGET,{inspection:{round:i+1,draft,report:{...withoutImages(report),previous_review:priorDecision},images:report.images}});
   if(typeof response?.reason!=='string'||response.reason.length>6000)throw Error('Invalid creator review reason');priorDecision={decision:response.decision,reason:response.reason.slice(0,1200)};
   if(response?.decision==='keep'&&response.experience===null){if(report.status!=='rendered')throw Error('Creator kept a failed visual preview');finalStatus=refinements?'refined_and_reviewed':'reviewed';break;}
   if(response?.decision!=='revise'||!response.experience||typeof response.reason!=='string')throw Error('Invalid creator review');const next=response.experience;inspectCandidate(next);accept(next);if(next.delivery!=='visual')throw Error('Inspection refinement must retain visual delivery');draft=next;refinements++;
  }
- return {...validateCreation(draft),inspection:{version:INSPECTION_VERSION,status:finalStatus,review_calls:reviews,refinements,final_render_status:finalStatus==='previous_rendered_draft_retained'?'rendered':report?.status??null,final_draft_sha256:hash(JSON.stringify(draft)),timing:'estimated narration durations; no generated audio inspected',simulated_only:true,...(report?.status==='unavailable'?{reason:report.reason??'Preview unavailable'}:{})}};
+ }catch(e){if(e.creatorTraceFailure||!previousRendered)throw e;draft=previousRendered.draft;report=previousRendered.report;finalStatus='previous_rendered_draft_retained';recoveryReason=String(e.message??e).slice(0,600);}
+ return {...validateCreation(draft),inspection:{version:INSPECTION_VERSION,status:finalStatus,review_calls:reviews,refinements,final_render_status:finalStatus==='previous_rendered_draft_retained'?'rendered':report?.status??null,final_draft_sha256:hash(JSON.stringify(draft)),timing:'estimated narration durations; no generated audio inspected',simulated_only:true,...(recoveryReason?{reason:recoveryReason,refinement_interrupted:true}:report?.status==='unavailable'?{reason:report.reason??'Preview unavailable',refinement_interrupted:true}:{})}};
 }
