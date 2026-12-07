@@ -91,7 +91,7 @@ export default function LearningSpace({allowLocalEmbeddings}:{allowLocalEmbeddin
   // Only entry/experience locks the space. Outward movement never locks navigation.
   const locked=busy||entry!==null;
   const canSendLearning=!!draft.trim()&&!locked&&!liveBusy&&source==='learner'&&!!live?.enabled&&!live.busy;
-  const issue=useCallback((kind:CameraCommand['kind'],topicId?:string)=>{if(kind==='overview'){setFocused(null);setSelected(null);}const cmd={seq:++seq.current,kind,topicId};setCommand(cmd);setMoving(showScene&&kind!=='select');if(!showScene&&kind==='enter')setCameraArrived(true);},[showScene]);
+  const issue=useCallback((kind:CameraCommand['kind'],topicId?:string)=>{if(kind==='overview'){setFocused(null);setSelected(null);}const cmd={seq:++seq.current,kind,topicId};setCommand(cmd);setMoving(showScene);if(!showScene&&kind==='enter')setCameraArrived(true);},[showScene]);
   const done=useCallback((cmd:CameraCommand)=>{if(cmd.seq!==seq.current)return;setMoving(false);if(cmd.kind==='enter')setCameraArrived(true);},[]);
   // If WebGL is unavailable or the animation cannot complete, the accessible list remains usable.
   useEffect(()=>{if(!moving)return;const timeout=setTimeout(()=>{if(command.seq!==seq.current)return;setMoving(false);if(command.kind==='enter')setCameraArrived(true);},8000);return()=>clearTimeout(timeout);},[moving,command]);
@@ -100,20 +100,19 @@ export default function LearningSpace({allowLocalEmbeddings}:{allowLocalEmbeddin
     if(replayId&&(warm!==replayId||(kind==='enter'&&(replayState==='error'||!!readyChapters[replayId])))){setReplayState('loading');setChapterTitle(chapterFor(replayId));setWarm(replayId);setWarmAttempt(n=>n+1);}else if(!replayId&&warm){setWarm(null);setReplayState('loading');}
     if(kind==='enter'){discoveryOpenRef.current=false;preEntryFocus.current=focused;preEntrySelection.current=selected;setDiscoveryOpen(false);openingReady.current=replayId&&readyChapters[replayId]?{id:replayId,artifact:readyChapters[replayId]}:null;}
     setSelected(id);setRootId(null);if(kind!=='enter')setRightOpen(true);
-    // Overview uses the original target-only retarget. While focused, transfer
-    // the orbit to a different clicked sphere using the original focus movement.
-    if(kind==='select'){if(!focused)issue('select',id);else if(focused!==id){setFocused(id);issue('focus',id);}}
+    // Single-click transfer preserves the current orbit offset at any zoom.
+    if(kind==='select'){if(focused&&focused!==id)setFocused(id);issue('select',id);}
     if(kind==='focus'){if(focused===id){setFocused(null);issue('unfocus',id);}else{setFocused(id);issue('focus',id);}}
     if(kind==='enter'){setFocused(id);setEntry(id);issue('enter',id);}
   },[locked,issue,focused,selected,topics,warm,replayState,catalog,readyChapters]);
   const dq=discovery?.question;
   const discoveryTopicIds=(dq?.focus_topic_ids??[]).map(id=>catalog.find(c=>c.live&&c.topicId===id)?.id).map(id=>topics.find(t=>t.activeExperienceId===id)?.id).filter((id):id is string=>!!id);
   const firstDiscoveryTopic=discoveryTopicIds[0]??null;
-  useEffect(()=>{if(!discoveryOpen||!dq||locked||moving||source!=='learner'||lastDiscoveryFocus.current===dq.id)return;lastDiscoveryFocus.current=dq.id;if(firstDiscoveryTopic){setSelected(firstDiscoveryTopic);setFocused(firstDiscoveryTopic);setRootId(null);issue('focus',firstDiscoveryTopic);}else issue('overview');},[discoveryOpen,dq,locked,moving,source,firstDiscoveryTopic,issue]);
+  useEffect(()=>{if(!discoveryOpen||!dq||locked||moving||source!=='learner'||lastDiscoveryFocus.current===dq.id)return;lastDiscoveryFocus.current=dq.id;if(firstDiscoveryTopic){setSelected(firstDiscoveryTopic);setFocused(firstDiscoveryTopic);setRootId(null);issue(focused?'select':'focus',firstDiscoveryTopic);}else issue('overview');},[discoveryOpen,dq,locked,moving,source,firstDiscoveryTopic,issue,focused]);
   function discoveryPreview(v:DiscoveryVisual){if(v.kind!=='scene'||!v.artifact_id||!v.artifact_sha256||!v.cue_id)return null;const id=v.artifact_id;const ref=discovery?.question?.options.find(o=>o.visual.artifact_id===id);const mapped=ref?.visual&&catalog.find(c=>c.live&&c.artifactIds?.includes(id));if(!mapped)return null;const query=new URLSearchParams({artifact:id,sha:v.artifact_sha256,cue:v.cue_id});return 'http://127.0.0.1:8880/experience/'+encodeURIComponent(mapped.id)+'/discovery-preview?'+query;}
   const showDiscovery=discoveryOpen&&source==='learner'&&!entry&&!!dq&&lastDiscoveryFocus.current===dq.id;
   const anchoredDiscovery=showDiscovery&&!!dq&&showScene&&!moving&&!!focused&&discoveryTopicIds.includes(focused)&&dq.options.every(o=>o.visual.kind!=='scene');
-  const discoveryNode=showDiscovery&&dq?<DiscoveryChoices key={dq.id} question={dq} busy={discoveryBusy||!!discovery?.busy} onAnswer={(selection,text)=>void discoveryAction('answer',selection,text)} onHide={()=>{discoveryOpenRef.current=false;setDiscoveryOpen(false);setDiscoveryTransition('');}} onFocus={discoveryTopicIds.length>1?()=>{const id=discoveryTopicIds.find(x=>x!==focused)??discoveryTopicIds[0];setSelected(id);setFocused(id);issue('focus',id);}:undefined} previewUrl={discoveryPreview}/>:null;
+  const discoveryNode=showDiscovery&&dq?<DiscoveryChoices key={dq.id} question={dq} busy={discoveryBusy||!!discovery?.busy} onAnswer={(selection,text)=>void discoveryAction('answer',selection,text)} onHide={()=>{discoveryOpenRef.current=false;setDiscoveryOpen(false);setDiscoveryTransition('');}} onFocus={discoveryTopicIds.length>1?()=>{const id=discoveryTopicIds.find(x=>x!==focused)??discoveryTopicIds[0];setSelected(id);setFocused(id);issue('select',id);}:undefined} previewUrl={discoveryPreview}/>:null;
   const exit=useCallback(()=>{openingReady.current=null;setCameraArrived(false);setWarm(null);setReplayState('loading');setFocused(preEntryFocus.current);setSelected(preEntrySelection.current);setEntry(null);if(showScene)issue('exit');else setMoving(false);},[issue,showScene]);
   const chooseRoot=useCallback((id:string)=>{if(!locked){setRootId(id);setSelected(null);setRightOpen(true);}},[locked]);
   useEffect(()=>{if(!entry)return;const handle=(e:KeyboardEvent)=>{if(e.key==='Escape')exit();};window.addEventListener('keydown',handle);return()=>window.removeEventListener('keydown',handle);},[entry,exit]);

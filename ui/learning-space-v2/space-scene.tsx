@@ -27,6 +27,10 @@ const motionRates=(kind:CameraCommand['kind'])=>kind==='enter'?[.14,.14]:kind===
 const focusDuration=(kind:CameraCommand['kind'])=>kind==='enter'?.84:kind==='focus'?.66:kind==='unfocus'||kind==='exit'?.72:0;
 const focusStep=(before:number,after:number,duration:number)=>{const remaining=(t:number)=>Math.pow(Math.max(0,1-t/duration),3);const old=remaining(before);return old<=1e-9?1:1-remaining(after)/old;};
 const damp=(dt:number,rate:number)=>1-Math.exp(-rate*Math.min(.1,dt));
+// Preserve the live camera offset even if the learner zooms or orbits mid-transfer.
+function followPivot(position:THREE.Vector3,target:THREE.Vector3,next:THREE.Vector3,alpha:number,before:THREE.Vector3,delta:THREE.Vector3){
+ before.copy(target);target.lerp(next,alpha);position.add(delta.copy(target).sub(before));
+}
 function readView(camera:THREE.Camera,controls:Controls):View{
  return {position:camera.position.clone(),target:controls.target.clone(),quaternion:camera.quaternion.clone(),up:camera.up.clone(),zoom:(camera as THREE.PerspectiveCamera).zoom};
 }
@@ -62,7 +66,7 @@ function WakeOnInput({paused,ambient,controlsRef,scan}:{paused:boolean;ambient:b
  },[gl,invalidate,paused,ambient,controlsRef,scan]);
  return null;
 }
-// Camera behavior ported from scene/camera-controller.tsx: target-only selection,
+// Camera behavior: distance-preserving selection,
 // close focus, outward unfocus, exact entry snapshot, and a soft moving-topic tether.
 // Unlike the legacy controller, this uses displayed body coordinates and invalidates
 // only while a transition/tether is active. No legacy Topic/Probe types are imported.
@@ -99,9 +103,9 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
     if(!center){controls.enabled=true;controls.staticMoving=false;motion.current=null;tether.current=null;onDone(command);return;}
     if(command.kind==='enter')saved.current=from;
     if(command.kind==='select'&&!focusedId)preFocus.current=null;
-    // Capture the distance to the selected sphere before the first focus, not a fixed overview radius.
+    // Capture the current orbit distance before the first explicit close focus.
     // Switching focused topics preserves the original overview distance; entry/exit does not alter it.
-    if(command.kind==='focus'&&!preFocus.current)preFocus.current={distance:from.position.distanceTo(center),zoom:from.zoom};
+    if(command.kind==='focus'&&!preFocus.current)preFocus.current={distance:from.position.distanceTo(from.target),zoom:from.zoom};
     to.target.copy(center);
     if(command.kind!=='select'){
      const dir=from.position.clone().sub(from.target);if(dir.lengthSq()<.001)dir.set(0,0,1);dir.normalize();
@@ -111,7 +115,7 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
      // Retain the original distance until unfocus actually completes, including a mid-flight reversal.
     }
    }
-   // Original selection changes the target only. Never disable manual orbit or zoom for it.
+   // Selection translates camera and target together. Manual orbit and zoom remain enabled.
    controls.enabled=command.kind==='select';controls.staticMoving=command.kind!=='select';
    tether.current=null;motion.current={command,elapsed:0,to,center};
   }
@@ -123,7 +127,8 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
    const duration=focusDuration(kind);const step=duration?focusStep(previousElapsed,m.elapsed,duration):null;
    const positionAlpha=step??cameraAlpha(dt,positionRate),targetAlpha=step??cameraAlpha(dt,targetRate);
    // The same target/position lerp split as the original camera controller.
-   controls.target.lerp(m.to.target,targetAlpha);
+   if(selection)followPivot(camera.position,controls.target,m.to.target,targetAlpha,scratch.before,scratch.step);
+   else controls.target.lerp(m.to.target,targetAlpha);
    if(!selection){camera.position.lerp(m.to.position,positionAlpha);camera.up.lerp(m.to.up,positionAlpha).normalize();perspective.zoom=THREE.MathUtils.lerp(perspective.zoom,m.to.zoom,positionAlpha);perspective.updateProjectionMatrix();}
    camera.lookAt(controls.target);camera.updateMatrixWorld();
    const targetDone=controls.target.distanceTo(m.to.target)<.01;
@@ -131,7 +136,7 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
    // Finite settling even with ambient bob. Paused/hidden frames do not consume time.
    if((targetDone&&cameraDone)||m.elapsed>=(duration||2.2)){
     if(!selection){controls.update();camera.position.copy(m.to.position);camera.up.copy(m.to.up);perspective.zoom=m.to.zoom;perspective.updateProjectionMatrix();}
-    controls.target.copy(m.to.target);camera.lookAt(controls.target);
+    if(selection)followPivot(camera.position,controls.target,m.to.target,1,scratch.before,scratch.step);else controls.target.copy(m.to.target);camera.lookAt(controls.target);
     if(kind==='exit')camera.quaternion.copy(m.to.quaternion);
     camera.updateMatrixWorld();controls.staticMoving=false;controls.enabled=kind!=='enter';motion.current=null;
     const center=displayed(activeId);if(activeId&&center)tether.current={id:activeId,last:center.clone(),goal:controls.target.clone()};
@@ -141,17 +146,16 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
    invalidate();return;
   }
   // Ride the actual displayed sphere, not the final semantic coordinate. A focused
-  // camera translates with the pivot (preserves manual orbit angle and zoom); an
-  // overview selection only adjusts the rotation target. No movement => no new frames.
+  // or selected camera translates with the pivot (preserves manual orbit angle and zoom).
+  // No movement => no new frames.
   const center=displayed(activeId);
   if(activeId&&center){
    let ride=tether.current;
    if(!ride||ride.id!==activeId){ride={id:activeId,last:center.clone(),goal:controls.target.clone()};tether.current=ride;}
    if(center.distanceToSquared(ride.last)>1e-10){ride.last.copy(center);ride.goal.copy(center);}
    if(controls.target.distanceToSquared(ride.goal)>1e-8){
-    scratch.before.copy(controls.target);controls.target.lerp(ride.goal,cameraAlpha(dt,focusedId?.055:.045));
-    if(controls.target.distanceToSquared(ride.goal)<1e-6)controls.target.copy(ride.goal);
-    if(focusedId)camera.position.add(scratch.step.copy(controls.target).sub(scratch.before));
+    followPivot(camera.position,controls.target,ride.goal,cameraAlpha(dt,focusedId?.055:.045),scratch.before,scratch.step);
+    if(controls.target.distanceToSquared(ride.goal)<1e-6)followPivot(camera.position,controls.target,ride.goal,1,scratch.before,scratch.step);
     camera.lookAt(controls.target);invalidate();
    }
   }else tether.current=null;

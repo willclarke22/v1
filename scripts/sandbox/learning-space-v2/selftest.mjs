@@ -76,6 +76,26 @@ group('click arbitration, empty catalog-driven startup and no legacy imports in 
   // The historical replay identifier remains available for explicit read-only replay.
   assert.ok(ui.includes("id:'local-learning01-replay'"));assert.ok(ui.includes('embedding:null,activeExperienceId:SAVED_REPLAY_ID'));assert.ok(ui.includes('SavedExperience experienceId={replayTopic.activeExperienceId!}')&&ui.includes('onExit={exit}'));assert.ok(ui.includes('paused={immersive}'));assert.ok(!ui.includes('Explore demo space'));assert.ok(!ui.includes('/api/message'));assert.ok(!ui.includes('/api/bootstrap'));assert.ok(!ui.includes('localStorage'));
 });
+group('B.12.4 distance-preserving selection and original light-blue readiness accents',()=>{
+ const scene=readFileSync(new URL('../../../ui/learning-space-v2/space-scene.tsx',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../../../ui/learning-space-v2/learning-space.tsx',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../../../ui/learning-space-v2/space.module.css',import.meta.url),'utf8');
+ const body=scene.match(/function followPivot\([^\n]+\)\{\n([^]*?)\n\}/)?.[1];assert.ok(body);
+ const follow=new Function('position','target','next','alpha','before','delta',body);
+ class V{constructor(x=0,y=0,z=0){this.a=[x,y,z]}copy(v){this.a=[...v.a];return this}sub(v){this.a=this.a.map((x,i)=>x-v.a[i]);return this}add(v){this.a=this.a.map((x,i)=>x+v.a[i]);return this}lerp(v,t){this.a=this.a.map((x,i)=>x+(v.a[i]-x)*t);return this}}
+ const position=new V(2,3,8),target=new V(0,0,0),before=new V(),delta=new V();
+ for(const next of [new V(10,-3,9),new V(-4,20,5),new V(0,0,0)]){
+  const offset=position.a.map((x,i)=>x-target.a[i]);
+  for(const alpha of [.1,.25,.75,1]){follow(position,target,next,alpha,before,delta);assert.ok(dist(offset,position.a.map((x,i)=>x-target.a[i]))<1e-9)}
+  assert.ok(dist(target.a,next.a)<1e-9);position.a=position.a.map((x,i)=>target.a[i]+(x-target.a[i])*.5);
+ }
+ assert.ok(scene.includes('if(selection)followPivot(camera.position,controls.target,m.to.target,targetAlpha'));
+ assert.ok(scene.includes('if(selection)followPivot(camera.position,controls.target,m.to.target,1'));
+ assert.ok(scene.includes('followPivot(camera.position,controls.target,ride.goal'));
+ assert.ok(ui.includes("if(kind==='select'){if(focused&&focused!==id)setFocused(id);issue('select',id);}"));
+ assert.ok(ui.includes("issue(focused?'select':'focus',firstDiscoveryTopic)"));
+ assert.ok(css.includes('#7bafd499')&&!css.includes('#9ed9bd99')&&!css.includes('#a9e2c3'));
+});
 // Mock only: no actual local or paid service calls.
 let calls=[];let allow=false;let model=MINILM_MODEL;let length=384;let block=null;
 const fetchImpl=async(url,options)=>{calls.push(url);assert.ok(url.startsWith('http://127.0.0.1:8001/'));assert.equal(options.redirect,'error');if(block)await block;if(url.endsWith('/health'))return Response.json({model});const {texts}=JSON.parse(options.body);return Response.json({vectors:texts.map(()=>Array.from({length},(_,i)=>i===0?1:0))});};
@@ -89,4 +109,4 @@ let response=await handle(request({texts:['first','second']}));assert.equal(resp
 model='wrong-model';assert.equal((await handle(request())).status,503);assert.equal(calls.length,3);model=MINILM_MODEL;length=3;assert.equal((await handle(request())).status,503);length=384;
 let release;block=new Promise(r=>release=r);const running=handle(request());assert.equal((await handle(request())).status,429);release();await running;block=null;assert.equal((await handle(request())).status,200);
 console.log('PASS mock MiniLM transport, health model check, vector validation and concurrent request refusal');
-console.log('R6.9.1 OFFLINE SELFTEST PASS (7 groups; no model calls, cloud writes or learner persistence)');
+console.log('R6.9.1 OFFLINE SELFTEST PASS (8 groups; no model calls, cloud writes or learner persistence)');
