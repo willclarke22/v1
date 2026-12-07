@@ -49,8 +49,10 @@ group('click arbitration, empty catalog-driven startup and no legacy imports in 
   assert.ok(!ui.includes('useState<LearningTopic[]>(()=>[savedTopic()])'));
   assert.ok(ui.includes("fetch('http://127.0.0.1:8880/catalog'"));
   assert.ok(ui.includes('applyCatalog(items)'));assert.ok(ui.includes('updateReadyChapters(previous,items,old)'));
-  // B.9B refreshes the catalog even while an experience is entered, preserving existing sphere positions.
-  assert.ok(ui.includes("if(source==='learner')setTopics(old=>catalogTopics(catalog).map(t=>({...t,position:old.find(v=>v.id===t.id)?.position??t.position})))"));
+  // B.13.5 uses the durable live projection, preserving previous fallback positions.
+  assert.ok(ui.includes("const next=catalogTopics(catalog,old,spatial?.topics)"));
+  assert.ok(ui.includes("position:real?.position??old?.position??[0,0,0]"));
+  assert.ok(ui.includes("liveBase+'spatial'"));
   assert.ok(ui.includes('const locked=busy||entry!==null;'));
   // B.12.2: old full-viewport composer width, same form path for Enter and Send.
   const css=readFileSync(new URL('../../../ui/learning-space-v2/space.module.css',import.meta.url),'utf8');
