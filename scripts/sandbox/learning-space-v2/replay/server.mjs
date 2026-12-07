@@ -53,7 +53,7 @@ export function createReplayServer({dir=folder,port=8880,registry=path.join(fold
     if(!live)return reply(200,{enabled:false});const action=p.slice(6);
     try{if(req.method==='GET'&&action==='status')return reply(200,await live.status());
      if(req.method==='GET'&&action==='learner-inspector'){if(!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});return reply(200,await live.inspectLearner());}
-     if(req.method!=='POST'||!['authorize','turn','followup','pause','progress','discovery'].includes(action)||req.headers['content-type']!=='application/json'||!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});
+     if(req.method!=='POST'||!['authorize','turn','followup','pause','progress','discovery','clarification'].includes(action)||req.headers['content-type']!=='application/json'||!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});
      let n=0,parts=[];for await(const b of req){n+=b.length;if(n>24000)return reply(413,{error:'Request too large'});parts.push(b);}const data=JSON.parse(Buffer.concat(parts).toString('utf8'));
      const result=await live.dispatch(action,data);if(action==='turn'||action==='followup'){refreshLive();result.experiences=catalog();}return reply(200,result);
     }catch(e){return reply(400,{error:String(e.message).slice(0,500)});}
