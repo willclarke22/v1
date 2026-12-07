@@ -3,13 +3,13 @@ import {useState} from 'react';
 import styles from './space.module.css';
 export type DiscoveryVisual={kind:'icon'|'concept'|'scene';description:string;icon:string|null;artifact_id:string|null;cue_id:string|null;artifact_sha256:string|null};
 export type DiscoveryQuestion={id:string;sha256:string;prompt:string;focus_topic_ids:string[];options:{id:'a'|'b';label:string;visual:DiscoveryVisual}[]};
-export type DiscoveryStatus={enabled:boolean;busy:boolean;question:DiscoveryQuestion|null;status:string;deferred:number;spent_usd:number;unknown_costs:number};
+export type DiscoveryStatus={enabled:boolean;busy:boolean;question:DiscoveryQuestion|null;status:string;activity_id?:string|null;stale_question?:boolean;deferred:number;spent_usd:number;unknown_costs:number};
 export type DiscoverySelection='a'|'b'|'both'|'neither'|'other'|'skip';
 // The symbols are local and inert. Unknown model icon hints retain their label
 // and description instead of requesting a network image or executing source.
 const symbols:Record<string,string>={waves:'≈',orbit:'◎',book:'▤','book-open':'▤',history:'◷',clock:'◷',brain:'◈',sparkles:'✦',star:'✧',globe:'◉',earth:'◉',mountain:'▲',puzzle:'◇',network:'⌘',users:'♧',box:'⬡',cube:'⬡',eye:'◉',music:'♫',palette:'◑',compass:'✥',lightbulb:'☼',infinity:'∞',magnet:'∩',atom:'⚛',heart:'♡',flask:'⚗',cpu:'▦',rocket:'↑',leaf:'❧',sun:'☼',moon:'☾'};
 export default function DiscoveryChoices({question,busy,onAnswer,onHide,onFocus,previewUrl}:{question:DiscoveryQuestion;busy:boolean;onAnswer:(selection:DiscoverySelection,text?:string)=>void;onHide:()=>void;onFocus?:()=>void;previewUrl:(v:DiscoveryVisual)=>string|null}){
- const [other,setOther]=useState(false),[text,setText]=useState('');
+ const [other,setOther]=useState(question.options.length===0),[text,setText]=useState('');
  return <div className={styles.discoveryChoices} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} aria-label="Discovery choices">
   <div className={styles.discoveryQuestion}><span className={styles.discoveryEyebrow}>✦ &nbsp; A little curiosity</span>{question.prompt}</div>
   <div className={styles.discoveryPair}>{question.options.map(o=>{const url=previewUrl(o.visual);return <div className={styles.discoveryOption} key={o.id}>
@@ -17,7 +17,7 @@ export default function DiscoveryChoices({question,busy,onAnswer,onHide,onFocus,
    <button type="button" disabled={busy} className={styles.discoveryChoice} onClick={()=>onAnswer(o.id)} aria-label={o.label}><span aria-hidden="true">{symbols[o.visual.icon??'']??(o.id==='a'?'◇':'○')}</span><strong>{o.label}</strong></button>
    {!url&&o.visual.kind!=='icon'&&<small>{o.visual.kind==='scene'?'Saved scene preview unavailable. ':''}{o.visual.description}</small>}
   </div>;})}</div>
-  <div className={styles.discoveryFallbacks}><button disabled={busy} onClick={()=>onAnswer('both')}>Both</button><button disabled={busy} onClick={()=>onAnswer('neither')}>Neither</button><button disabled={busy} onClick={()=>setOther(!other)}>Other</button><button disabled={busy} onClick={()=>onAnswer('skip')}>Skip</button>{onFocus&&<button onClick={onFocus}>Other topic</button>}<button onClick={onHide}>Back to space</button></div>
-  {other&&<form onSubmit={e=>{e.preventDefault();if(text.trim())onAnswer('other',text.trim());}}><input aria-label="Alternative response" maxLength={1000} value={text} onChange={e=>setText(e.target.value)} placeholder="Something else…"/><button type="submit" disabled={busy||!text.trim()}>Send</button></form>}
+  <div className={styles.discoveryFallbacks}>{question.options.length>0&&<><button disabled={busy} onClick={()=>onAnswer('both')}>Both</button><button disabled={busy} onClick={()=>onAnswer('neither')}>Neither</button><button disabled={busy} onClick={()=>setOther(!other)}>Other</button></>}<button disabled={busy} onClick={()=>onAnswer('skip')}>Skip</button>{onFocus&&<button onClick={onFocus}>Other topic</button>}<button onClick={onHide}>Back to space</button></div>
+  {other&&<form onSubmit={e=>{e.preventDefault();if(text.trim())onAnswer('other',text.trim());}}><input aria-label="Alternative response" maxLength={1000} value={text} onChange={e=>setText(e.target.value)} placeholder={question.options.length?"Something else…":"Your response…"}/><button type="submit" disabled={busy||!text.trim()}>Send</button></form>}
  </div>;
 }
