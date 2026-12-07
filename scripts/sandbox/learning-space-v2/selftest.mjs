@@ -68,6 +68,11 @@ group('click arbitration, empty catalog-driven startup and no legacy imports in 
     const handler=new Function('canSendLearning','return '+keyboard)(canSend);handler(event);
     assert.deepEqual([p,q],[prevented,submitted]);
   }
+  // B.12.3: one shared composer surface, with the accessible submit control inside it.
+  assert.match(css,/\.space \.bottomComposer form\{[^}]*border-radius:32px;[^}]*background:/);
+  assert.match(css,/\.space \.bottomComposer textarea\{[^}]*border:0;[^}]*background:transparent;/);
+  assert.match(css,/\.space \.bottomComposer button\{[^}]*width:42px;height:42px;border-radius:50%/);
+  assert.match(ui,/<div className=\{styles.bottomComposer\}><form onSubmit=\{sendLearning\}><textarea[^]*?<button type='submit' disabled=\{!canSendLearning\} aria-label=\{liveBusy\?'Preparing message':'Send message'\}[^]*?<\/button><\/form>/);
   // The historical replay identifier remains available for explicit read-only replay.
   assert.ok(ui.includes("id:'local-learning01-replay'"));assert.ok(ui.includes('embedding:null,activeExperienceId:SAVED_REPLAY_ID'));assert.ok(ui.includes('SavedExperience experienceId={replayTopic.activeExperienceId!}')&&ui.includes('onExit={exit}'));assert.ok(ui.includes('paused={immersive}'));assert.ok(!ui.includes('Explore demo space'));assert.ok(!ui.includes('/api/message'));assert.ok(!ui.includes('/api/bootstrap'));assert.ok(!ui.includes('localStorage'));
 });
