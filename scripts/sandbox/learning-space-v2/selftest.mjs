@@ -56,7 +56,7 @@ group('click arbitration, empty catalog-driven startup and no legacy imports in 
   assert.ok(ui.includes('const locked=busy||entry!==null;'));
   // B.12.2: old full-viewport composer width, same form path for Enter and Send.
   const css=readFileSync(new URL('../../../ui/learning-space-v2/space.module.css',import.meta.url),'utf8');
-  assert.match(css,/\.bottomComposer\{position:absolute;bottom:16px;left:24px;right:24px;z-index:12;max-width:56rem;/);
+  assert.match(css,/\.bottomComposer\{position:absolute;bottom:16px;left:calc\(var\(--left-offset\) \+ 24px\);right:calc\(var\(--right-offset\) \+ 24px\);z-index:12;max-width:56rem;/);
   assert.ok(ui.includes('onSubmit={sendLearning}')&&ui.includes("type='submit' disabled={!canSendLearning}"));
   const keyboard=ui.match(/onKeyDown=\{(e=>\{if\(e\.key!==\'Enter\'.*?requestSubmit\(\);\})\}/)?.[1];
   assert.ok(keyboard,'Missing composer key handler');
