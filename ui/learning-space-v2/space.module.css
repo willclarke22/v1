@@ -88,3 +88,4 @@
 .modelATabs::-webkit-scrollbar-thumb{background:rgba(151,134,184,.38);border-radius:999px}
 .space .details .selectionCard h2{font-size:24px;line-height:1.2;letter-spacing:-.025em;overflow-wrap:anywhere}
 @media(max-width:780px){.space .bottomComposer{position:relative;inset:auto;width:100%;max-width:56rem;padding:5px 16px}}
+.replayNotice button{pointer-events:auto;margin-left:10px;padding:5px 10px}
