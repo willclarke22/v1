@@ -59,7 +59,7 @@ try {
         Start-Sleep -Milliseconds 250
     }
     if(!$ok){throw 'Replay server did not become ready.'}
-    Write-Host 'Learning Space ready. No model calls made at startup.' -ForegroundColor Cyan
+    if($Live){Write-Host 'Learning Space ready. Eligible saved automatic continuations may initiate paid work at startup.' -ForegroundColor Cyan}else{Write-Host 'Learning Space ready in saved replay mode.' -ForegroundColor Cyan}
     & (Join-Path $root 'scripts/sandbox/learning-space-v2/Start-MyWay-R691.ps1') -ProjectRoot $root -EnableLocalEmbeddings:$EnableLocalEmbeddings
 } finally {
     # Closing the job also terminates descendants, not just the top-level child.

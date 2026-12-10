@@ -14,17 +14,18 @@ import {markContext} from '../../learning-intelligence/r681/revision.mjs';
 import {compose} from '../../learning-intelligence/r681/composition.mjs';
 import {learnerSnapshot,failedRevisionSummaries} from './learner-observability.mjs';
 import {continuationCandidate} from '../../learning-intelligence/r681/adaptive.mjs';
-export const LIVE_SESSION='space-live';
+import {LIVE_SESSION,LIVE_MODELS,LIVE_SETTINGS} from '../../../../lib/myway-runtime/config.mjs';
+export {LIVE_SESSION};
 const hex=()=>randomBytes(32).toString('hex');
 const equals=(a,b)=>typeof a==='string'&&/^[a-f0-9]{64}$/.test(a)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s);
-const defaults={ROUTE:'gpt-6-luna',A:'gpt-6.2-sol',B_DESIGN:'gpt-6.1-terra',X_IMPLEMENT:'gpt-6.1-terra',B_CREATE:'gpt-6.2-sol'};
+const defaults=LIVE_MODELS;
 export async function createLiveBridge({output,engineOptions={},enabled=false,automaticRecovery=true,automaticDelay=1800,unmetered=false,unifiedCreator=unmetered&&process.env.MYWAY_R694B13_LEGACY_CREATOR!=='1'}={}){
  if(!enabled)return null;
  if(profile!=='native-browser-pilot')throw Error('Live Learning Space requires the existing native-browser research profile');
  if(fs.existsSync(output)&&(!fs.lstatSync(output).isDirectory()||fs.lstatSync(output).isSymbolicLink()))throw Error('Invalid live storage');
  fs.mkdirSync(output,{recursive:true});
- let exportContext=null,activeRevision=null;const engine=createServer({...engineOptions,output,allowReal:true,allowSpeech:true,resourceProvider:null,openLiveDefaults:unmetered?{models:defaults,narration:"realtime-mini",creative_effort:"medium",creator_effort:"high",unified_creator:unifiedCreator,adaptive_auto:true}:null,exportExtras:({sid,artifactId})=>sid===LIVE_SESSION&&artifactId===exportContext?.root?exportContext:null});
+ let exportContext=null,activeRevision=null;const engine=createServer({...engineOptions,output,allowReal:true,allowSpeech:true,resourceProvider:null,openLiveDefaults:unmetered?{models:defaults,...LIVE_SETTINGS,unified_creator:unifiedCreator}:null,exportExtras:({sid,artifactId})=>sid===LIVE_SESSION&&artifactId===exportContext?.root?exportContext:null});
  // The private engine listener accepts only requests made by this bridge. Its token
  // and random loopback port are never sent to the Learning Space or generated frames.
  const internal=hex(),cap=hex();const handler=engine.listeners('request')[0];engine.removeAllListeners('request');engine.on('request',(req,res)=>{if(!equals(req.headers['x-myway-bridge'],internal)){res.writeHead(403);res.end();return;}handler(req,res);});

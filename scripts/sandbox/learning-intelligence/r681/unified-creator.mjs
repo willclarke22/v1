@@ -6,7 +6,8 @@ import {renderingCapabilities} from './render-capabilities.mjs';
 import {implementationInput} from './continuity.mjs';
 export const CREATOR_VERSION='r694b13-unified-creator-v1';
 export const CREATOR_ROLE='B_CREATE';
-export const CREATOR_BUDGET=40000;
+import {CREATOR_OUTPUT_BUDGET} from '../../../../lib/myway-runtime/config.mjs';
+export const CREATOR_BUDGET=CREATOR_OUTPUT_BUDGET;
 export const CREATOR_IDENTITY=`You are MyWay's creator of learning experiences.
 
 Your purpose is to help this particular learner understand, discover and become curious about the world.

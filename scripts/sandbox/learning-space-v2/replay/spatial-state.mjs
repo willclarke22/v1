@@ -5,6 +5,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {checkedPath} from './library.mjs';
 import {dependencyState} from '../../learning-intelligence/r681/learner-memory.mjs';
 import {MINILM_MODEL,MIN_DISTANCE,normalizeEmbedding,embeddingText,placeTopic} from '../../../../lib/learning-space-v2/space-core.mjs';
+import {requestMiniLM} from '../../../../lib/myway-runtime/embeddings.mjs';
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const arr=x=>Array.isArray(x)?x:[];
 const pos=x=>Array.isArray(x)&&x.length===3&&x.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6);
@@ -27,7 +28,7 @@ export function spatialRoots(state,rows){if(!state)return {roots:[],withheld:0};
   roots.push({rootId:r.id,topicIds:ids.map(id=>topics.get(id)),summary:r.claim,evidenceIds,status:r.status,uncertainty:r.uncertainty??'unknown',source:'learner'});
  }return {roots,withheld};}
 function viewed(state,row){return arr(state.events).some(e=>e.type==='cue_presented'&&e.source==='host'&&(e.details?.composition_root===row.latestArtifactId||e.artifact_id===row.latestArtifactId||state.artifacts[e.artifact_id]?.parent_id===row.latestArtifactId)&&validHash(e.artifact_sha256)&&state.artifacts[e.artifact_id]?.content_sha256===e.artifact_sha256);}
-async function embed(texts,fetchImpl){const signal=AbortSignal.timeout(12000),base='http://127.0.0.1:8001';const health=await fetchImpl(base+'/health',{signal,redirect:'error'});if(!health.ok||(await health.json()).model!==MINILM_MODEL)throw Error('MiniLM model mismatch');const response=await fetchImpl(base+'/embed',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({texts}),signal,redirect:'error'});if(!response.ok)throw Error('MiniLM unavailable');const body=await response.json();if(!Array.isArray(body.vectors)||body.vectors.length!==texts.length)throw Error('Invalid MiniLM result');return body.vectors.map(v=>normalizeEmbedding(MINILM_MODEL,v));}
+async function embed(texts,fetchImpl){return (await requestMiniLM(texts,{transport:fetchImpl})).map(v=>normalizeEmbedding(MINILM_MODEL,v));}
 export function createSpatialStore({output,sid='space-live',fetchImpl=globalThis.fetch,now=()=>Date.now()}={}){
  let queue=Promise.resolve(),retryAfter=0;
  const transact=async p=>{

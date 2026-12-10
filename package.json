@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:myway": "node scripts/myway-foundation/regression.mjs",
+    "inventory:myway": "node scripts/myway-foundation/inventory.mjs",
     "foundry:benchmark": "powershell -NoProfile -ExecutionPolicy Bypass -File sandbox/probe-lab/blender-python-builder/scripts/run-foundry-benchmark.ps1"
   },
   "dependencies": {

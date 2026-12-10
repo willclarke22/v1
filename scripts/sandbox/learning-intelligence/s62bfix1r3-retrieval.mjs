@@ -4,23 +4,28 @@
 import crypto from 'node:crypto';
 import {localMiniLM} from './s16b60-retrieval.mjs';
 import {cosine} from './s62b-retrieval.mjs';
+import {MINILM_SPACE,LEGACY_MINILM_SPACE,MINILM_DIMENSION} from '../../../lib/myway-runtime/config.mjs';
+import {requestMiniLM,validMiniLMVector} from '../../../lib/myway-runtime/embeddings.mjs';
 const clone=x=>structuredClone(x);
 const hash=s=>crypto.createHash('sha256').update(String(s)).digest('hex');
 const content=o=>String(o.compact_index_text??o.text??'').slice(0,3000);
 const finiteVector=v=>Array.isArray(v)&&v.length>=30&&v.length<=8192&&v.every(x=>typeof x==='number'&&Number.isFinite(x));
-function cacheFor(state,provider){
- if(!state.semantic_index)state.semantic_index={version:'myway_semantic_index_v1',provider,dimension:null,vectors:{}};
+function cacheFor(state,provider,live){
+ if(!state.semantic_index)state.semantic_index={version:'myway_semantic_index_v1',provider,...(live?{space_id:MINILM_SPACE}:{}),dimension:null,vectors:{}};
  const idx=state.semantic_index;
- if(idx.version!=='myway_semantic_index_v1'||idx.provider!==provider||!idx.vectors||typeof idx.vectors!=='object')throw Error('Semantic cache provider/version mismatch; refuse mixed embedding spaces');
+ if(idx.version!=='myway_semantic_index_v1'||idx.provider!==provider||(live&&idx.space_id!==undefined&&idx.space_id!==MINILM_SPACE)||!idx.vectors||typeof idx.vectors!=='object')throw Error('Semantic cache provider/version mismatch; refuse mixed embedding spaces');
  return idx;
 }
 export async function indexTexts(state,texts,{embedFn=null,transport}={}){
- const provider=embedFn?'injected_test_only':'local_minilm_http_127_0_0_1_8001_embed';
- const idx=cacheFor(state,provider),unique=[...new Set(texts.map(x=>String(x).slice(0,3000)))];
+ const live=state.mode==='real'&&!embedFn;
+ // Preserve the legacy serialized provider key for rollback compatibility.
+ const provider=embedFn?'injected_test_only':LEGACY_MINILM_SPACE;
+ const idx=cacheFor(state,provider,live),unique=[...new Set(texts.map(x=>String(x).slice(0,3000)))];
+ if(live&&idx.dimension!==null&&idx.dimension!==MINILM_DIMENSION)throw Error('Semantic vector dimension changed; NO mixed embedding spaces');
  const missing=unique.filter(t=>!Object.hasOwn(idx.vectors,hash(t)));
  if(missing.length){
   // The service is not invoked from Plan. Semantic Offline/Model MUST contact it when data are not cached.
-  const v=embedFn?await embedFn(missing):await localMiniLM(missing,{transport});
+  const v=embedFn?await embedFn(missing):await (live?requestMiniLM:localMiniLM)(missing,{transport});
   if(!Array.isArray(v)||v.length!==missing.length||v.some(x=>!finiteVector(x)||x.length!==v[0].length))throw Error('Semantic embedding service returned invalid vectors; NO lexical fallback');
   if(idx.dimension!==null&&idx.dimension!==v[0].length)throw Error('Semantic vector dimension changed; NO mixed embedding spaces');
   idx.dimension=v[0].length;
@@ -28,7 +33,7 @@ export async function indexTexts(state,texts,{embedFn=null,transport}={}){
  }
  const byText=t=>{
   const entry=idx.vectors[hash(String(t).slice(0,3000))];
-  if(!entry||!finiteVector(entry.vector)||entry.vector.length!==idx.dimension)throw Error('Missing/malformed indexed semantic vector');
+  if(!entry||!(live?validMiniLMVector(entry.vector):finiteVector(entry.vector))||entry.vector.length!==idx.dimension)throw Error('Missing/malformed indexed semantic vector');
   return entry.vector;
  };
  return {byText,stats:{provider:idx.provider,dimension:idx.dimension,requested:unique.length,cache_hits:unique.length-missing.length,embedded_now:missing.length,real_local_service:!embedFn,lexical_fallback:false}};

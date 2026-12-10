@@ -13,7 +13,9 @@ import {LEGACY,registeredSessions,buildSession,catalogEntry,checkedPath,frameFor
 import {nativeScreen,nativeFrame} from '../../learning-intelligence/r681/native-scene.mjs';
 const here=path.dirname(fileURLToPath(import.meta.url));
 const root=path.resolve(here,'../../../..');
-const folder=path.join(root,'.myway-patch-backups','r692a-replay');
+import {runtimePaths,assertDirectoryChain} from '../../../../lib/myway-runtime/paths.mjs';
+import {LOCAL_PORTS,LOCAL_NEXT_ORIGINS} from '../../../../lib/myway-runtime/config.mjs';
+const storage=runtimePaths(root),folder=storage.replay;
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const fail=m=>{throw Error(m);};
 const privateFile=(dir,name)=>{const p=path.join(dir,name);const st=fs.lstatSync(p);if(!st.isFile()||st.isSymbolicLink())fail('Invalid saved replay file');return fs.readFileSync(p);};
@@ -31,13 +33,13 @@ export function loadReplay(dir=folder){
   return {id,title:i===0?'Why the whole face is affected':'Where the signal stops',total:plan.total,cues,revision_ids:plan.revision_ids};});
  return {chapters,scenes,audio};
 }
-export function createReplayServer({dir=folder,port=8880,registry=path.join(folder,'sessions.json'),researchRoot=path.join(root,'.myway-patch-backups','learning-intelligence-reports','r62','real'),live=null,includeSavedReplay=!live}={}){
+export function createReplayServer({dir=folder,port=LOCAL_PORTS.replay,registry=path.join(folder,'sessions.json'),researchRoot=path.join(storage.research,'r62','real'),live=null,includeSavedReplay=!live}={}){
  const entries=new Map();
  if(includeSavedReplay){const original=loadReplay(dir);entries.set(LEGACY,{...original,id:LEGACY,title:'Upper and Lower Motor Neurons',description:'Facial motor pathways, bilateral cortical innervation and the distinction between upper and lower motor neuron lesions.',legacyFit:true});
  for(const sid of registeredSessions(registry)){try{for(const e of buildSession(checkedPath(researchRoot,sid),sid))entries.set(e.id,e);}catch(e){console.error('Registered journey unavailable:',sid,e.message);}}}
  const evidence=createEvidenceStore(path.join(dir,'replay-observations'));
  let liveVersion=null;const refreshLive=()=>{if(live){const v=live.deliveryVersion();if(v===liveVersion)return;const next=live.entries();for(const [id,e] of entries)if(e.live)entries.delete(id);for(const e of next)entries.set(e.id,e);liveVersion=v;}};refreshLive();
- const catalog=()=>[...entries.values()].map(e=>({...catalogEntry(e),live:!!e.live,topicId:e.live?e.topicId:null,artifactIds:e.live?[...e.scenes.keys()]:[],chapterTitle:e.live?e.chapters.at(-1)?.title??'':e.chapters[0]?.title??'',latestArtifactId:e.chapters.at(-1)?.id??null}));const host=`127.0.0.1:${port}`;const ancestors='http://127.0.0.1:3001 http://localhost:3001';
+ const catalog=()=>[...entries.values()].map(e=>({...catalogEntry(e),live:!!e.live,topicId:e.live?e.topicId:null,artifactIds:e.live?[...e.scenes.keys()]:[],chapterTitle:e.live?e.chapters.at(-1)?.title??'':e.chapters[0]?.title??'',latestArtifactId:e.chapters.at(-1)?.id??null}));const host=`127.0.0.1:${port}`;const ancestors=LOCAL_NEXT_ORIGINS.join(' ');
  const base={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()'};
  const policy=`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors ${ancestors}`;
  return http.createServer(async(req,res)=>{
@@ -47,7 +49,7 @@ export function createReplayServer({dir=folder,port=8880,registry=path.join(fold
    // Reject cross-site fetches; embedding the trusted player from the local Learning Space is allowed.
    const url=new URL(req.url,'http://'+host);let p=url.pathname;const origin=req.headers.origin;
    if(p.startsWith('/live/')){
-    const trusted=['http://127.0.0.1:3001','http://localhost:3001'].includes(origin);if(!trusted)return send(403,'text/plain','Origin refused');
+    const trusted=LOCAL_NEXT_ORIGINS.includes(origin);if(!trusted)return send(403,'text/plain','Origin refused');
     const cors={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'content-type, x-myway-live-token'};
     const reply=(code,j)=>send(code,'application/json',JSON.stringify(j),cors);if(req.method==='OPTIONS')return send(204,'text/plain','',cors);
     if(!live)return reply(200,{enabled:false});const action=p.slice(6);
@@ -58,7 +60,7 @@ export function createReplayServer({dir=folder,port=8880,registry=path.join(fold
      if(action==='operation-status'){const receipt=await live.operationStatus(data.request_id);refreshLive();return reply(200,{operation:receipt,experiences:catalog()});}if(data.detached===true&&['turn','followup'].includes(action)){const {detached,...payload}=data;const receipt=live.startDelivery(action,action==='followup'?payload.experience_id:null,payload,()=>live.dispatch(action,payload));return reply(202,{operation:receipt});}const result=await live.dispatch(action,data);if(action==='turn'||action==='followup'){refreshLive();result.experiences=catalog();}return reply(200,result);
     }catch(e){return reply(400,{error:String(e.message).slice(0,500)});}
    }
-   if(p==='/catalog'){if((origin||req.headers['sec-fetch-site']==='cross-site')&&!['http://127.0.0.1:3001','http://localhost:3001'].includes(origin))return send(403,'text/plain','Origin refused');refreshLive();return send(200,'application/json',JSON.stringify({experiences:catalog()}),origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{});}
+   if(p==='/catalog'){if((origin||req.headers['sec-fetch-site']==='cross-site')&&!LOCAL_NEXT_ORIGINS.includes(origin))return send(403,'text/plain','Origin refused');refreshLive();return send(200,'application/json',JSON.stringify({experiences:catalog()}),origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{});}
    let entry=entries.get(LEGACY);const match=/^\/experience\/([A-Za-z0-9_-]+)(\/.*)$/.exec(p);if(match){refreshLive();entry=entries.get(match[1]);p=match[2];if(!entry)return send(404,'text/plain','Unknown experience');}
    if(req.method==='POST'){
     if(!['/evidence','/followup','/continue','/adaptive-status','/export','/revision-status','/revise','/composition','/recover-revision','/repair-narration','/operation-status'].includes(p)||origin!=='http://'+host||req.headers['sec-fetch-site']==='cross-site'||req.headers['sec-fetch-site']==='same-site'||req.headers['content-type']!=='application/json'||!evidence.validToken(req.headers['x-myway-evidence-token']))return send(403,'text/plain','Evidence request refused');
@@ -84,6 +86,7 @@ export function createReplayServer({dir=folder,port=8880,registry=path.join(fold
  });
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const live=await createLiveBridge({enabled:process.env.MYWAY_R693A_LIVE==='1',unmetered:true,output:path.join(root,'.myway-patch-backups','r693a-live')});
- const server=createReplayServer({live});server.on('close',()=>live?.close());server.on('error',e=>{console.error('Replay startup:',e.message);process.exitCode=1;});server.listen(8880,'127.0.0.1',()=>console.log('MYWAY_R692A_REPLAY_READY 8880'));
+ if(process.env.MYWAY_R693A_LIVE==='1')assertDirectoryChain(root,storage.liveSession);
+ const live=await createLiveBridge({enabled:process.env.MYWAY_R693A_LIVE==='1',unmetered:true,output:storage.liveOutput});
+ const server=createReplayServer({live});server.on('close',()=>live?.close());server.on('error',e=>{console.error('Replay startup:',e.message);process.exitCode=1;});server.listen(LOCAL_PORTS.replay,'127.0.0.1',()=>console.log('MYWAY_R692A_REPLAY_READY '+LOCAL_PORTS.replay));
 }
