@@ -4,7 +4,7 @@ export const suites=[
  'scripts/myway-foundation/foundation-selftest.mjs',
  L+'selftest.mjs',L+'sidebar-selftest.mjs',
  ...['spatial-state','delivery-recovery','journey','clean-start','discovery-integration','discovery-journey','learner-observability'].map(s=>R+s+'-selftest.mjs'),
- ...['sol-defaults','unified-creator','unified-prompt','unified-recovery','creator-inspection','clarification','grounded-discovery','discovery','discovery-live','learner-memory','adaptive','continuation-resume','continuity-reliability','lifecycle','open-live','narration-reliability','revision-reliability','revision-adaptive','composition','delivery','evidence-context','experience-context','interaction','recovery','rate'].map(s=>E+s+'-selftest.mjs'),
+ ...['sol-defaults','unified-creator','unified-prompt','unified-recovery','creator-inspection','clarification','grounded-discovery','discovery','discovery-live','learner-memory','investigative-memory','adaptive','continuation-resume','continuity-reliability','lifecycle','open-live','narration-reliability','revision-reliability','revision-adaptive','composition','delivery','evidence-context','experience-context','interaction','recovery','rate'].map(s=>E+s+'-selftest.mjs'),
  'scripts/sandbox/learning-intelligence/s16b60-selftest.mjs',
 ];
 export const windowsSuite=L+'server-lifecycle-selftest.mjs';

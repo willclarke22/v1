@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import {emptyState} from './pipeline.mjs';
+import {MemoryStore} from './memory-store.mjs';
+import {hybridRank,routeCandidates} from './hybrid-search.mjs';
+import {contextFor,focusedContext,sha} from './context.mjs';
+import {fixtureCall} from '../r62b/fixture.mjs';
+const s=emptyState('fixture-investigation','fixture');
+s.topics=Array.from({length:10000},(_,i)=>({id:'topic-'+i,title:i===9999?'Causal pathway test':'Noise '+i}));
+const obs=(id,topic,text)=>({id,topic_id:topic,kind:'human_learner_utterance',text,compact_index_text:text,conditions:{fixture:true},not_human_ground_truth:true});
+const current=obs('current','topic-9999','converging pathway');
+const support=obs('support','topic-9999','converging pathway signal');
+const counter=obs('counter','topic-9999','correct independent reasoning');
+const old=obs('old','topic-37','rare historical unrelated nested endpoint');
+const long=obs('long','topic-9999','converging pathway '+ 'x'.repeat(2000));
+s.observations=[old,support,counter,long,...Array.from({length:150},(_,i)=>obs('noise-'+i,'topic-'+i,'ordinary noise '+i)),current];
+s.records=[{id:'root',type:'root',claim:'converging pathway signal',status:'provisional',uncertainty:'high',topics:['topic-9999'],possible_instances:[],evidence:{supports_current:['support'],challenges_current:['counter'],historical_context:['old'],context:[]},revisions:[{version:1,after_evidence:{supports_current:['support']}}],evidence_version:1}];
+const batchSizes=[];const embed=async ts=>{batchSizes.push(ts.length);return ts.map(t=>Array.from({length:32},(_,i)=>i===(/endpoint/.test(t)?1:/converging|pathway/i.test(t)?2:/correct/.test(t)?3:4)?1:0));};
+const original=sha([s.topics,s.observations,s.records]);
+const store=new MemoryStore(s);assert.deepEqual(store.get('old','observation').value,old);store.get('old','observation').value.text='corrupted';assert.equal(store.get('old','observation').value.text,old.text);assert.equal(store.trace('root').links.length,3);
+const route=await routeCandidates(s,'causal pathway test',embed);assert(route.length<=40);assert(route.some(t=>t.id==='topic-9999'));
+const p=await contextFor(s,current,{embedFn:embed});assert(p.input.available_topics.length<100);for(const id of ['current','support','counter'])assert(p.packet.allowed_evidence_ids.includes(id),id);assert(!p.packet.allowed_evidence_ids.includes('old'));assert(p.input.coverage.method==='hybrid');assert(Buffer.byteLength(JSON.stringify(p.input))<=56000);
+const a=(await fixtureCall({role:'A',input:{current}})).output;
+const query=JSON.stringify({operations:[{tool:'search_memory',query:'rare historical nested endpoint',types:['observation'],mode:'hybrid'},{tool:'trace_evidence',id:'root'},{tool:'get_records',ids:['long','root']},{tool:'explore_history',topic_id:'topic-37'}]});
+const f=await focusedContext(s,current,p,a,query,{embedFn:embed});assert(f.pack);assert(f.newIds.includes('old'));assert(f.expandedIds.includes('long'));assert(f.expandedRecords.includes('root'));assert.equal(f.operations.length,4);assert.equal(f.pack.input.observations.find(x=>x.id==='long').text,long.text);assert(p.packet.allowed_evidence_ids.every(id=>f.pack.packet.allowed_evidence_ids.includes(id)));assert(f.pack.input.available_topics.some(t=>t.id==='topic-37'));assert(f.pack.input.focused_investigation.record_details.every(x=>x.interpretation_not_evidence));
+const absent=await focusedContext(s,current,p,a,JSON.stringify({operations:[{tool:'search_memory',query:'zzzz nonexistent',types:['observation'],mode:'lexical'},{tool:'get_records',ids:['invented']},{tool:'trace_evidence',id:'invented'}]}),{embedFn:embed});assert.equal(absent.pack,null);assert(absent.operations.some(x=>x.error));
+const malformed=await focusedContext(s,current,p,a,'{"operations":[null]}',{embedFn:embed});assert.equal(malformed.pack,null);
+const repeated=await focusedContext(s,current,f.pack,a,JSON.stringify({operations:[{tool:'search_memory',query:'rare historical nested endpoint',types:['observation'],mode:'lexical'}]}),{embedFn:embed});assert.equal(repeated.pack,null);assert.equal(sha([s.topics,s.observations,s.records]),original);assert(Math.max(...batchSizes)<=64);const warm=batchSizes.length;await hybridRank(s,s.topics,['causal pathway test'],embed);assert.equal(batchSizes.length,warm);console.log('PASS 10,000-topic bounded context/routing, original history integrity, exact evidence and record access, trace/history tools, novel-only follow-up, unknown-ID refusal, bounded batches and warm cache reuse');
+
+// B.14.2.1: real search rank cutoff is applied only after excluding inspected IDs.
+// The initial packet deliberately represents a bounded context with an unseen tie at rank 13.
+const novelty=emptyState('fixture-novelty','fixture');novelty.topics=[{id:'topic-a',title:'A'},{id:'topic-b',title:'B'}];
+const now=obs('now','topic-a','novelty investigation');
+const seenObs=Array.from({length:12},(_,i)=>obs('seen-'+String(i).padStart(2,'0'),'topic-a','uniquecutoff phrase'));
+const unseen=obs('zz-unseen','topic-b','uniquecutoff phrase');
+const unrelated=obs('zz-unrelated','topic-b','unmatched distractor');
+const simple=obs('simple','topic-a','short complete observation');
+const emptyMeta={...obs('empty-meta','topic-a','empty metadata'),teaching_exposure_before_attempt:null,preceding_probe_events:[]};
+const simpleProbe={...obs('simple-probe','topic-a','short probe observation'),preceding_probe_events:[{id:'e1',type:'hint',details:{answer:1,nested:{a:true}}}]};
+const longProbe={...obs('long-probe','topic-a','long probe observation'),preceding_probe_events:[{id:'e2',type:'hint',details:{text:'x'.repeat(400)}}]};
+const exposed={...obs('exposed','topic-a','exposure observation'),teaching_exposure_before_attempt:[{artifact_id:'a1',revision_of:null,presented_cues:[{id:'c1',text:'Previously presented explanation'}],presentation_is_not_attention:true}]};
+const shortRecords=Array.from({length:13},(_,i)=>({id:i===12?'zz-record':'seen-record-'+String(i).padStart(2,'0'),type:'root',claim:'recordcutoff phrase',status:'provisional',uncertainty:'high',topics:['topic-a'],possible_instances:[],evidence:{supports_current:[],challenges_current:[],historical_context:[],context:[]},revisions:[],evidence_version:1}));
+novelty.observations=[...seenObs,unseen,unrelated,simple,emptyMeta,simpleProbe,longProbe,exposed,now];novelty.records=shortRecords;
+const saved=sha([novelty.observations,novelty.records,novelty.topics]);
+const all=await contextFor(novelty,now,{embedFn:embed});
+// Construct a bounded packet containing the 12 inspected candidates and all short/long test records.
+// Pull the observations from the actual projection to exercise normalization, not a fake projection.
+const projectionFor=async o=>{const c=await contextFor({...novelty,observations:[o,now],records:[]},now,{embedFn:embed});return c.input.observations.find(x=>x.id===o.id);};
+const base=structuredClone(all);base.input.observations=[all.input.observations.find(x=>x.id===now.id),...await Promise.all([...seenObs,simple,emptyMeta,simpleProbe,longProbe,exposed].map(projectionFor))];
+assert(base.input.observations.every(Boolean));base.input.allowed_evidence_ids=base.input.observations.map(x=>x.id);
+base.input.memory_candidates=shortRecords.slice(0,12).map(r=>({id:r.id,type:r.type,current_claim:r.claim,topics:r.topics,status:r.status,possible_instances:[],visible_support_ids:[],visible_counter_ids:[]}));
+base.packet={current:base.input.current,evidence:base.input.observations,allowed_evidence_ids:base.input.allowed_evidence_ids,memory_candidates:base.input.memory_candidates};
+const run=operations=>focusedContext(novelty,now,base,a,JSON.stringify({operations}),{embedFn:embed});
+const novelObs=await run([{tool:'search_memory',query:'uniquecutoff phrase',types:['observation'],mode:'lexical'}]);
+assert(novelObs.pack);assert.deepEqual(novelObs.newIds,['zz-unseen']);assert(!novelObs.newIds.includes(unrelated.id));assert.equal(novelObs.operations[0].search_coverage[0].already_inspected,12);
+const novelRec=await run([{tool:'search_memory',query:'recordcutoff phrase',types:['record'],mode:'lexical'}]);
+assert(novelRec.pack);assert.deepEqual(novelRec.newRecords,['zz-record']);
+const noNovel=await run([{tool:'get_records',ids:[simple.id,emptyMeta.id,simpleProbe.id]}]);assert.equal(noNovel.pack,null,'unchanged complete observation must not trigger paid reassessment');
+const actualExpansion=await run([{tool:'get_records',ids:[longProbe.id,exposed.id]}]);assert(actualExpansion.pack);assert.deepEqual(actualExpansion.expandedIds,[longProbe.id,exposed.id]);assert.equal(actualExpansion.pack.input.observations.find(x=>x.id===longProbe.id).preceding_probe_events[0].details.text.length,400);
+assert.equal(sha([novelty.observations,novelty.records,novelty.topics]),saved);
+console.log('PASS B.14.2.1: unseen observation and record below cutoff, unchanged exact observations and serialized probe details are not novel, real probe and exposure expansion preserved, original history unchanged');
