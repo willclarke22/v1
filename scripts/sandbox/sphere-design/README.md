@@ -1,0 +1,26 @@
+# Sphere Design Lab — B.14.6.2a
+
+Start MyWay normally and open `http://localhost:3001/myway-sphere-lab/index.html`. This is a self-contained browser lab, not a replacement for the Learning Space. No live session endpoint, model provider, storage write, or production scene component is used. The Learning Space link leaves the lab. The default six studies and four versions are authored examples, NOT model results or mastery measures.
+
+## Controls
+- Orbit with pointer drag; wheel zoom; right-drag roll; Shift-drag translate. Arrow keys orbit the focused canvas, Enter enters the mock preview, Escape exits. Overview / focus / restore distance / reset, double-click the sphere to enter. Mock entry displays a saved still if selected; it does not execute the saved teaching scene. These approximate current production navigation, not exact TrackballControls reuse. No relationship lines in a one-sphere mock.
+- Material: shell opacity, colors, roughness, metalness, patterned surface, image blend, rim glow, lighting, quality, ambient motion and internal motion. Textured / glass / hybrid example studies. Objects: local XYZ position / rotation / scale, colors, opacity, emission, spin and float; sphere, box, torus, cylinder, plane, tubular path and custom triangle mesh. Advanced paths and meshes are editable in JSON.
+- Evolution: click a version or Play the authored sequence; smooth interpolation of numeric material properties and common object transforms/colors, fade in/out differing geometry. Save a named local version, export/import a design bundle or version collection (with referenced image assets). Switching topics resets example versions; export before switching. Imported image assets are reduced to a maximum 768 px dimension. Texture changes switch rather than crossfade. Browser refresh resets unsaved lab data; no automatic persistence.
+- Performance: 1/25/100/250 spheres. Distant extra spheres are simplified, not independent complex worlds. The 3-second rendered-frame measurement counts actual frames and draws, not a theoretical estimate. This is not production scalability evidence. No background render while the browser tab is hidden. WebGL is preferred; software projection fallback approximates shading, materials and textures, not full GPU parity.
+
+## Saved learning imagery
+Use the optional separate preview pack from the user's own export, or create a fresh pack locally:
+
+```powershell
+# Extract a known MyWay-Live-Journey export to a new directory first.
+node scripts/sandbox/sphere-design/export-preview-pack.mjs "C:\path\to\extracted-journey" "$env:USERPROFILE\Downloads\myway-sphere-preview-pack.json"
+```
+The helper reads exact matching chapter HTML and creator-preview hashes through the existing B.14.6.1 thumbnail adapter. It writes a new JSON file outside the session directory, never overwrites an existing file, and omits learner records, executable teaching source and credentials. The lab crops the verified first-cue middle frame locally. The pack contains chapter titles, topic names, visual summaries and teaching intent as inert text plus images, so treat it as private. No private pack is included in the patch. The browser can also import a local PNG/JPEG/WebP. The brief export carries chapter context and asset IDs, not the image pixels; attach selected imagery separately for future experiments.
+
+## Model B design contract
+The design tab exports a brief for a future paid or external Model B design experiment, but never calls one. `contract.mjs` is the canonical validation schema. Radius-one sphere; bounded material scalars, hex colors, object-local XYZ vectors and stable object IDs. `image_ref` points to a locally imported asset, `source_chapters` records explicit provenance. Preserve coherent identity across changes; unchanged is valid. No mastery signals. The declarative contract allows custom triangle geometry and arbitrary bounded path points, not only predetermined subject-specific examples.
+
+Executable authoring is a separate experimental option: JavaScript source receives an inert copy of the current design and returns a design JSON object. It runs in a worker inside an opaque-origin sandboxed iframe, with CSP network restriction, source/output bounds and a timeout. The host validates the resulting data before rendering. It cannot directly render WebGL or interact with the app DOM. This is bounded procedural authoring, not arbitrary executable render programs and not a formal security guarantee. No secrets or learner history are passed to the worker. The supplied example returns the current design unchanged.
+
+## Validation
+Linux regression suite and isolated Chromium software renderer tested. Browser harness in `browser-selftest.py` substitutes only the blocked local navigation transport (inlines modules and author frame, no network), uses actual renderer and real pointer events. Run with the optional verified preview pack as its argument; requires Python Playwright and Chromium. Full Next.js build, production GPU WebGL renderer, Windows installer, real Model B design calls and learner acceptance are not tested. The software fallback is only an approximation; compare visual fidelity on your computer. Production integration, arbitrary GPU authoring, model output quality/evolution experiments and multi-sphere LOD stress are subsequent stages.
