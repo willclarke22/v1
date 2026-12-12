@@ -6,14 +6,14 @@ import {promptVersion} from './role-prompts.mjs';import {expanded,profile,budget
 import {renderingCapabilities} from './render-capabilities.mjs';import {X_PROMPT} from './creative-prompts.mjs';
 import {validateB,validateX,X_SCHEMA} from './contracts.mjs';import {adaptiveSourceIssue} from './revision-adaptive.mjs';
 import {selectManifest} from './resource-bridge.mjs';
-import {CREATOR_VERSION,CREATOR_ROLE,CREATOR_SCHEMA,CREATOR_BUDGET,creatorPrompt,validateCreation} from './unified-creator.mjs';
-import {INSPECTION_VERSION,INSPECTION_PROMPT,INSPECTED_CREATOR_SCHEMA,REVIEW_SCHEMA,createInspected,previewActions} from './creator-inspection.mjs';
+import {CREATOR_VERSION,LEGACY_CREATOR_VERSION,CREATOR_ROLE,CREATOR_SCHEMA,CREATOR_BUDGET,creatorPrompt,validateCreation} from './unified-creator.mjs';
+import {INSPECTION_VERSION,LEGACY_INSPECTION_VERSION,INSPECTION_PROMPT,INSPECTED_CREATOR_SCHEMA,REVIEW_SCHEMA,createInspected,previewActions} from './creator-inspection.mjs';
 import {validateSketch} from './sketch-profile.mjs';
 const read=(d,n)=>{const f=path.join(d,n),s=fs.lstatSync(f);if(!s.isFile()||s.isSymbolicLink())throw Error('Unexpected recovery file');return JSON.parse(fs.readFileSync(f,'utf8'));};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b), raw=c=>typeof c.result?.raw==='string'?JSON.parse(c.result.raw):c.result?.output;
 const fail=()=>{throw Error('Saved continuation cannot be resumed safely; its context, trace, or rendering capabilities changed. Ask a new question or revise the existing experience.');};
 export function continuationRetryPlan(state,d,eventId){
- const t=state.turns.findLast(t=>t.trigger?.event_id===eventId&&!t.variants?.bx&&t.delivery_complete===false);if(!t||!/^t\d+$/.test(t.id)||![promptVersion,CREATOR_VERSION,INSPECTION_VERSION].includes(t.prompt_version)||state.turns.findLast(v=>v.topic_id===t.topic_id)!==t)fail();
+ const t=state.turns.findLast(t=>t.trigger?.event_id===eventId&&!t.variants?.bx&&t.delivery_complete===false);if(!t||!/^t\d+$/.test(t.id)||![promptVersion,CREATOR_VERSION,INSPECTION_VERSION,LEGACY_CREATOR_VERSION,LEGACY_INSPECTION_VERSION].includes(t.prompt_version)||state.turns.findLast(v=>v.topic_id===t.topic_id)!==t)fail();
  const trigger=t.trigger,e=state.events.find(v=>v.id===eventId),a=state.artifacts[trigger.artifact_id],source=state.turns.find(v=>v.id===trigger.source_turn_id),root=state.artifacts[source?.variants?.bx];if(!e||e.type!=='probe_submit'||!a||!root||a.content_sha256!==trigger.artifact_sha256||e.artifact_sha256!==a.content_sha256||a.turn_id!==source.id||a.topic_id!==t.topic_id||!state.observations.some(o=>o.id===eventId&&o.topic_id===t.topic_id))fail();
  const plan=compose(state,root);if(!plan.cues.some(c=>c.artifact_id===a.id&&c.cue_id===e.cue_id)||e.details?.composition_root!==root.id||!same(e.details?.composition_revision_ids??[],plan.revision_ids))fail();
  const trace=read(d,t.id+'-trace.json'),ledger=read(d,'accounting.json'),calls=trace.calls;if(t.architecture==='unified_creator')return unifiedRetryPlan({state,t,root,e,plan,trace,ledger,calls});if(trace.continuation_event_id!==eventId||trace.prompt_version!==promptVersion||!Array.isArray(calls)||!Array.isArray(ledger)||calls.length<3)fail();
@@ -38,13 +38,13 @@ export async function resumeContinuation(old,plan,{call,onTrace=()=>{},creatorIn
 // An explicit retry of a failed unified continuation uses the saved assessment and
 // exact first creator context. Reuse a valid returned draft even if its preview failed.
 function unifiedRetryPlan({state,t,root,e,plan,trace,ledger,calls}){
- const inspected=t.prompt_version===INSPECTION_VERSION,version=inspected?INSPECTION_VERSION:CREATOR_VERSION;
- if(t.prompt_version!==version||trace.continuation_event_id!==e.id||![version,CREATOR_VERSION].includes(trace.prompt_version)||!Array.isArray(calls)||!Array.isArray(ledger))fail();
+ const version=t.prompt_version,legacy=[LEGACY_CREATOR_VERSION,LEGACY_INSPECTION_VERSION].includes(version),inspected=[INSPECTION_VERSION,LEGACY_INSPECTION_VERSION].includes(version);
+ if(t.prompt_version!==version||trace.continuation_event_id!==e.id||![version,legacy?LEGACY_CREATOR_VERSION:CREATOR_VERSION].includes(trace.prompt_version)||!Array.isArray(calls)||!Array.isArray(ledger))fail();
  const start=calls.findIndex(c=>c.role===CREATOR_ROLE),first=calls[start],before=calls.slice(0,start),creative=calls.slice(start);
  if(start<1||before.some(c=>!['A','A_FOCUSED'].includes(c.role)||c.status!=='returned')||creative.some(c=>c.role!==CREATOR_ROLE)||creative.length>(inspected?3:1))fail();
  if(calls.some(c=>!['returned','failed_no_retry'].includes(c.status)||c.request?.role!==c.role||sha(c.request)!==c.request_sha256||(c.result&&sha(c.result)!==c.response_sha256)||(!c.result&&c.status==='returned')))fail();
  const i=trace.ledger_start;if(!Number.isInteger(i)||i<0||sha(ledger.slice(0,i))!==trace.ledger_prefix_sha256||calls.some((c,j)=>{const row=ledger[i+j];return !row||row.role!==c.role||row.request_sha256!==c.request_sha256||(c.result&&row.raw_response!==c.result.raw_response)||!(row.estimated_usd===null||Number.isFinite(row.estimated_usd));}))fail();
- const input=first.request.input,resources=renderingCapabilities(),prompt=creatorPrompt();if(first.request.prompt_version!==version||first.request.prompt!==prompt+(inspected?INSPECTION_PROMPT:'')||!same(first.request.schema,inspected?INSPECTED_CREATOR_SCHEMA:CREATOR_SCHEMA)||first.request.maxTokens!==CREATOR_BUDGET||!same(input?.shared?.trigger,t.trigger)||!same(input?.shared?.previous_experience?.active_composition?.revision_ids,plan.revision_ids)||input?.shared?.available_resources?.external_assets!==false)fail();
+ const input=first.request.input,resources=renderingCapabilities(),prompt=creatorPrompt({journeyIntent:!legacy});if(first.request.prompt_version!==version||first.request.prompt!==prompt+(inspected?INSPECTION_PROMPT:'')||!same(first.request.schema,inspected?INSPECTED_CREATOR_SCHEMA:CREATOR_SCHEMA)||first.request.maxTokens!==CREATOR_BUDGET||!same(input?.shared?.trigger,t.trigger)||!same(input?.shared?.previous_experience?.active_composition?.revision_ids,plan.revision_ids)||input?.shared?.available_resources?.external_assets!==false)fail();
  for(const [k,v] of Object.entries(resources))if(!same(input.shared.available_resources[k],v))fail();
  for(const ref of [input.continuity_source,...(input.active_continuity_sources??[])].filter(Boolean)){const a=state.artifacts[ref.artifact_id];if(!a||a.content_sha256!==ref.artifact_sha256||sha(a.html_fragment??'')!==ref.implementation_hash||!plan.cues.some(c=>c.artifact_id===a.id)||(ref.html_fragment!==null&&ref.html_fragment!==a.html_fragment))fail();}
  let saved=null;for(const [j,c] of creative.entries()){

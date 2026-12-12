@@ -95,7 +95,7 @@ group('B.12.4 distance-preserving selection and original light-blue readiness ac
  assert.ok(scene.includes('if(selection)followPivot(camera.position,controls.target,m.to.target,1'));
  assert.ok(scene.includes('followPivot(camera.position,controls.target,ride.goal'));
  assert.ok(ui.includes("if(kind==='select'){if(focused&&focused!==id)setFocused(id);issue('select',id);}"));
- assert.ok(ui.includes("issue(focused?'select':'focus',firstDiscoveryTopic)"));
+ assert.ok(ui.includes("issue(focused?'select':'focus',discoveryFocusId)"));
  assert.ok(css.includes('#7bafd499')&&!css.includes('#9ed9bd99')&&!css.includes('#a9e2c3'));
 });
 // Mock only: no actual local or paid service calls.

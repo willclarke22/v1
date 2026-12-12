@@ -54,6 +54,7 @@ export function createReplayServer({dir=folder,port=LOCAL_PORTS.replay,registry=
     const reply=(code,j)=>send(code,'application/json',JSON.stringify(j),cors);if(req.method==='OPTIONS')return send(204,'text/plain','',cors);
     if(!live)return reply(200,{enabled:false});const action=p.slice(6);
     try{if(req.method==='GET'&&action==='status')return reply(200,await live.status());
+     if(req.method==='GET'&&action==='journey-history'){if(!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});const id=url.searchParams.get('experience');if(!/^live-[a-f0-9]{32}$/.test(id??''))return reply(400,{error:'Invalid experience'});return reply(200,await live.inspectJourney(id));}
      if(req.method==='GET'&&action==='learner-inspector'){if(!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});return reply(200,await live.inspectLearner());}
      if(req.method!=='POST'||!['authorize','turn','followup','pause','progress','discovery','clarification','spatial','operation-status'].includes(action)||req.headers['content-type']!=='application/json'||!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});
      let n=0,parts=[];for await(const b of req){n+=b.length;if(n>24000)return reply(413,{error:'Request too large'});parts.push(b);}const data=JSON.parse(Buffer.concat(parts).toString('utf8'));
@@ -62,6 +63,7 @@ export function createReplayServer({dir=folder,port=LOCAL_PORTS.replay,registry=
    }
    if(p==='/catalog'){if((origin||req.headers['sec-fetch-site']==='cross-site')&&!LOCAL_NEXT_ORIGINS.includes(origin))return send(403,'text/plain','Origin refused');refreshLive();return send(200,'application/json',JSON.stringify({experiences:catalog()}),origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{});}
    let entry=entries.get(LEGACY);const match=/^\/experience\/([A-Za-z0-9_-]+)(\/.*)$/.exec(p);if(match){refreshLive();entry=entries.get(match[1]);p=match[2];if(!entry)return send(404,'text/plain','Unknown experience');}
+   const review=!!match&&p.startsWith('/review/');if(review){p=p.slice(7);if(req.method!=='GET')return send(403,'text/plain','Review is read-only');}
    if(req.method==='POST'){
     if(!['/evidence','/followup','/continue','/adaptive-status','/export','/revision-status','/revise','/composition','/recover-revision','/repair-narration','/operation-status'].includes(p)||origin!=='http://'+host||req.headers['sec-fetch-site']==='cross-site'||req.headers['sec-fetch-site']==='same-site'||req.headers['content-type']!=='application/json'||!evidence.validToken(req.headers['x-myway-evidence-token']))return send(403,'text/plain','Evidence request refused');
     if(!entry)return send(404,'text/plain','Unknown experience');
@@ -76,7 +78,7 @@ export function createReplayServer({dir=folder,port=LOCAL_PORTS.replay,registry=
    if(p==='/player.js'||p==='/player.css')return send(200,p.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8',privateFile(here,p.slice(1)));
    if(!entry)return send(404,'text/plain','Unknown experience');
    const {chapters,scenes,audio}=entry;
-   if(p==='/manifest')return send(200,'application/json',JSON.stringify({chapters,experienceId:entry.id,legacy:entry.legacyFit,live:!!entry.live,initialPart:entry.live?chapters.length-1:0,evidenceToken:evidence.token}));
+   if(p==='/manifest'){const chosen=url.searchParams.get('chapter'),index=chosen?chapters.findIndex(c=>c.id===chosen):-1;if(review&&chosen&&index<0)return send(404,'text/plain','Unknown saved chapter');return send(200,'application/json',JSON.stringify({chapters,experienceId:entry.id,legacy:entry.legacyFit,live:!!entry.live&&!review,review,initialPart:review&&index>=0?index:entry.live?chapters.length-1:0,evidenceToken:review?null:evidence.token}));}
    if(p.startsWith('/audio/')){const b=audio.get(p.slice(7));if(!b)return send(404,'text/plain','Unknown audio');
     // Seeking needs HTTP byte ranges. Only one bounded range; no file path resolution.
     const range=req.headers.range;if(range){const m=/^bytes=(\d+)-(\d*)$/.exec(range);if(!m)return send(416,'text/plain','Invalid range',{'Content-Range':`bytes */${b.length}`});const a=Number(m[1]),z=m[2]?Math.min(b.length-1,Number(m[2])):b.length-1;if(!Number.isSafeInteger(a)||!Number.isSafeInteger(z)||a>z||a>=b.length)return send(416,'text/plain','Invalid range',{'Content-Range':`bytes */${b.length}`});return send(206,'audio/wav',b.subarray(a,z+1),{'Accept-Ranges':'bytes','Content-Range':`bytes ${a}-${z}/${b.length}`,'Content-Length':z-a+1});}return send(200,'audio/wav',b,{'Accept-Ranges':'bytes','Content-Length':b.length});}

@@ -3,8 +3,8 @@ const E='scripts/sandbox/learning-intelligence/r681/',L='scripts/sandbox/learnin
 export const suites=[
  'scripts/myway-foundation/foundation-selftest.mjs',
  L+'selftest.mjs',L+'sidebar-selftest.mjs',
- ...['spatial-state','delivery-recovery','journey','clean-start','discovery-integration','discovery-journey','learner-observability'].map(s=>R+s+'-selftest.mjs'),
- ...['sol-defaults','unified-creator','unified-prompt','unified-recovery','creator-inspection','clarification','grounded-discovery','discovery','discovery-live','learner-memory','investigative-memory','adaptive','continuation-resume','continuity-reliability','lifecycle','open-live','narration-reliability','revision-reliability','revision-adaptive','composition','delivery','evidence-context','experience-context','interaction','recovery','rate'].map(s=>E+s+'-selftest.mjs'),
+ ...['spatial-state','delivery-recovery','journey','clean-start','discovery-integration','discovery-journey','learner-observability','journey-history'].map(s=>R+s+'-selftest.mjs'),
+ ...['sol-defaults','unified-creator','unified-prompt','journey-intelligence','unified-recovery','creator-inspection','clarification','grounded-discovery','discovery-executable','discovery-reliability','discovery','discovery-live','learner-memory','investigative-memory','adaptive','continuation-resume','continuity-reliability','lifecycle','open-live','narration-reliability','revision-reliability','revision-adaptive','composition','delivery','evidence-context','experience-context','exploration','interaction','recovery','rate'].map(s=>E+s+'-selftest.mjs'),
  'scripts/sandbox/learning-intelligence/s16b60-selftest.mjs',
 ];
 export const windowsSuite=L+'server-lifecycle-selftest.mjs';

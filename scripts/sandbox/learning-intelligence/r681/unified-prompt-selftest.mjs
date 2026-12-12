@@ -12,7 +12,7 @@ import {renderingCapabilities} from './render-capabilities.mjs';
 import {budgets,nativeEnabled} from './freedom.mjs';
 import * as roles from './role-prompts.mjs';
 import {SKETCH_PROMPT,sketchEnabled,REVISED_SKETCH_PROMPT} from './sketch-profile.mjs';
-import {ROUTE_R52_ADDITION} from '../s62bfix1r52-route-policy.mjs';
+import {ROUTE_R52_ADDITION,ROUTE_B143_ADDITION} from '../s62bfix1r52-route-policy.mjs';
 const file=fileURLToPath(import.meta.url);
 if(!process.argv.includes('--child')&&!process.argv.includes('--snapshot')){
  for(const [native,baseline] of [['1','0'],['1','1'],['0','0'],['0','1']]){
@@ -53,7 +53,7 @@ for(let i=0;i<30;i++)hist.observations.push({id:'synthetic-history-'+String(i).p
 const embed=async texts=>texts.map(t=>Array.from({length:32},(_,i)=>i===(t.includes('unique earlier history target')?1:0)?1:0));
 const focused=await runTurn(hist,'New question about the circuit',{embedFn:embed,call:async p=>{const r=await fixture(p);if(p.role==='A')r.output.interpretation.more_history_needed='unique earlier history target';return r;}});
 assert(focused.turn.focused?.used);assert(focused.turn.focused.new_ids.includes('synthetic-history-00'));assert(focused.calls.some(c=>c.role==='A_FOCUSED'));save('focused',focused.calls);assert.equal(focused.calls.find(c=>c.role==='A_FOCUSED').request.prompt,A_PROMPT);
-assert.equal(base.calls[0].request.prompt,roles.ROUTE_CORE+ROUTE_R52_ADDITION);
+assert.equal(base.calls[0].request.prompt,roles.ROUTE_CORE+(baseline?ROUTE_R52_ADDITION:ROUTE_B143_ADDITION));
 assert.equal(base.calls[3].request.input.experiential_sketch.text,sketch);
 assert.equal(base.calls[4].request.input.shared.experiential_sketch.text,sketch);
 assert.equal(a.experiential_sketch.intention_not_evidence,true);

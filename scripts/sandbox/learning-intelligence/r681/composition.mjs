@@ -21,14 +21,16 @@ export function createSceneRenderScheduler({now,delay,cancel,isActive,send,inter
 
 // R6.9.4B.9A: transport-only exploration lifecycle. No evidence is inferred here.
 export function createExplorationController(){
- let epoch=0,held=null;const seen=new Set();
- const reset=()=>{epoch++;held=null;seen.clear();};
- const dismiss=()=>{held=null;};
- function request(m,{cueId,canHold,canRelease}){
+ let epoch=0,held=null,pending=null;const seen=new Set();
+ const reset=()=>{epoch++;held=null;pending=null;seen.clear();};
+ const dismiss=()=>{held=null;pending=null;};
+ const cancelPending=()=>{pending=null;};
+ const finishNarration=()=>{if(!pending||held)return false;held=pending;pending=null;return true;};
+ function request(m,{cueId,canHold,canRelease,deferHold=false}){
   if(!m||m.epoch!==epoch||m.cueId!==cueId||typeof m.id!=='string'||!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(m.id))return null;
-  if(m.command==='hold'&&canHold&&!held&&!seen.has(m.id)&&seen.size<8){seen.add(m.id);held=m.id;return 'hold';}
+  if(m.command==='hold'&&canHold&&!held&&!pending&&!seen.has(m.id)&&seen.size<8){seen.add(m.id);if(deferHold){pending=m.id;return 'queued';}held=m.id;return 'hold';}
   if(m.command==='release'&&canRelease&&held===m.id){held=null;return 'release';}
   return null;
  }
- return {reset,dismiss,request,get epoch(){return epoch;},get held(){return held;}};
+ return {reset,dismiss,request,cancelPending,finishNarration,get epoch(){return epoch;},get held(){return held;},get pending(){return pending;}};
 }

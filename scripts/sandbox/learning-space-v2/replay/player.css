@@ -49,3 +49,5 @@ main > :not(#stage){flex:0 0 auto;min-width:0}
 #explorationStatus{position:absolute;bottom:12px;right:12px;z-index:5;max-width:min(80%,360px);padding:6px 10px;border-radius:8px;background:rgba(15,24,37,.9);color:#dce8f5;font-size:12px;pointer-events:none}#explorationStatus[hidden]{display:none}
 
 #followupForm:not([hidden]){display:flex;gap:8px;align-items:center;padding:6px 10px 3px}#followupText{flex:1;min-width:0;background:#172330;color:#eff5ff;border:1px solid #546579;border-radius:8px;padding:8px 10px;font:inherit}#followupSend{flex:none}
+
+.chapter-picker{min-width:0;max-width:clamp(90px,22vw,280px)}.chapter-picker select{max-width:100%;min-width:0;font-size:12px}

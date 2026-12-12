@@ -1,7 +1,8 @@
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {randomBytes,createHash} from 'node:crypto';import {execFile} from 'node:child_process';import {promisify} from 'node:util';import {fileURLToPath} from 'node:url';
 import {nativeFrame,nativeScreen} from './native-scene.mjs';
 import {CREATOR_SCHEMA,CREATOR_ROLE,CREATOR_BUDGET,validateCreation} from './unified-creator.mjs';
-export const INSPECTION_VERSION='r694b131-visual-inspection-v1';
+export const LEGACY_INSPECTION_VERSION='r694b131-visual-inspection-v1';
+export const INSPECTION_VERSION='r694b144-unified-journey-inspection-v1';
 export const INSPECTION_ROUNDS=2;
 export const INSPECTION_TEXT_LIMIT=480000;
 export const INSPECTION_TOKEN_BOUND=600000;

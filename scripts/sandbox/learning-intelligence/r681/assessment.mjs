@@ -1,3 +1,4 @@
+import {separateJourneyBrief,attachJourneyBrief} from './journey-intelligence.mjs';
 import {verifyAIsolated as original} from '../s62bfix1r2-core.mjs';
 import {expanded} from './freedom.mjs';
 import {memoryIssue} from './learner-memory.mjs';
@@ -11,7 +12,7 @@ function personActionIssue(m,packet,state){
  if(m.action==='create'?m.target_id!==null:!target||target.type!==m.record_type||!state.records.some(r=>r.id===m.target_id&&r.type===m.record_type))return 'Invalid person-level target';
  return null;
 }
-export function verifyAIsolated(raw,packet,state){
+function verifyBase(raw,packet,state){
  let a;try{a=typeof raw==='string'?JSON.parse(raw):raw;}catch{return original(raw,packet,state);}
  if(!Array.isArray(a?.memory_decisions))return original(a,packet,state);
  const r=original({...a,memory_decisions:[]},packet,state);if(!r.assessment_valid)return r;
@@ -35,4 +36,9 @@ export function verifyAIsolated(raw,packet,state){
  });
  r.rejected_memory_actions.sort((a,b)=>a.index-b.index);
  r.output.memory_decisions=structuredClone(r.accepted_memory_actions);return r;
+}
+
+export function verifyAIsolated(raw,packet,state){
+ let parsed;try{parsed=typeof raw==='string'?JSON.parse(raw):raw;}catch{return verifyBase(raw,packet,state);}
+ const {base,extra}=separateJourneyBrief(parsed);return attachJourneyBrief(verifyBase(base,packet,state),extra,packet);
 }

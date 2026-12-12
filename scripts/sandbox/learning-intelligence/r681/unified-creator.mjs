@@ -1,10 +1,12 @@
+import {JOURNEY_B_ADDITION} from './journey-intelligence.mjs';
 import {REVISION_B_SCHEMA,X_SCHEMA,validateB,validateX} from './contracts.mjs';
 import {X_NATIVE_CONTRACT} from './r694a3-role-prompts.mjs';
 import {LIVE_EXPLORATION_CONTRACT} from './creative-prompts.mjs';
 import {adaptiveSourceIssue} from './revision-adaptive.mjs';
 import {renderingCapabilities} from './render-capabilities.mjs';
 import {implementationInput} from './continuity.mjs';
-export const CREATOR_VERSION='r694b13-unified-creator-v1';
+export const LEGACY_CREATOR_VERSION='r694b13-unified-creator-v1';
+export const CREATOR_VERSION='r694b144-unified-journey-v1';
 export const CREATOR_ROLE='B_CREATE';
 import {CREATOR_OUTPUT_BUDGET} from '../../../../lib/myway-runtime/config.mjs';
 export const CREATOR_BUDGET=CREATOR_OUTPUT_BUDGET;
@@ -29,6 +31,6 @@ export const CREATOR_SCHEMA={type:'object',additionalProperties:false,required:[
 const DELIVERY=`Return a single complete experience in the supplied JSON schema. Narration is the exact learner-facing speech: 1–24 meaningful cues, each unique id and nonempty text at most 2400 characters. Cue and adaptive IDs begin with a letter, then letters, digits, underscores or hyphens, at most 40 characters. Title nonempty; teaching_intent, visual_direction, evidence_opportunity and continuation_intent each at most 6000 characters. visual_direction is a concise description of your realized creative direction, not an independently finalized plan. Choose visual or text delivery. Narration and implementation belong to this same creation; neither is supplied as a fixed external lesson. For text return an empty fragment and no adaptive points.
 Declare at most four adaptive_points, only where a completed meaningful attempt warrants reassessment, each with a unique id, narration cue_id and nonempty purpose at most 1200 characters. Do not require a probe or a new generation simply to explore. Do not reveal an intended independent task's answer before its attempt. Account for support, distinguish exposure from attention and evidence from inference. Host controls automatic continuation.`;
 const RUNTIME=X_NATIVE_CONTRACT.replace("using B's exact cue IDs",'using your returned narration cue IDs').replace("Implement B's declared adaptive points",'Implement your declared adaptive points').replace('Animation must respect host playback and seeking.','Instructional progression must respect host playback and seeking; bounded independent world animation may remain responsive during exploration holds.');
-export function creatorPrompt({externalAssets=false}={}){return CREATOR_IDENTITY+'\n\n'+DELIVERY+'\n\n'+RUNTIME+'\n\n'+LIVE_EXPLORATION_CONTRACT+'\nActual available resources: '+JSON.stringify({...renderingCapabilities(),external_assets:externalAssets});}
+export function creatorPrompt({externalAssets=false,journeyIntent=true}={}){return CREATOR_IDENTITY+(journeyIntent?'\n\n'+JOURNEY_B_ADDITION:'')+'\n\n'+DELIVERY+'\n\n'+RUNTIME+'\n\n'+LIVE_EXPLORATION_CONTRACT+'\nFor narrated cues the host queues an automatic exploration hold until the current audio has actually finished. Keep the current cue interactive at its final state; do not estimate an early audio cutoff.'+'\nActual available resources: '+JSON.stringify({...renderingCapabilities(),external_assets:externalAssets});}
 export function creatorInput(shared,prior){const input=implementationInput({...shared,available_resources:{...shared.available_resources,external_assets:false,resource_library_optional:false}},null,prior);delete input.B_authoritative;return input;}
 export function validateCreation(o){const b=validateB(o);if(!Array.isArray(o.adaptive_points))throw Error('Missing adaptive_points');const x=validateX(o,b);const issue=adaptiveSourceIssue(x.html_fragment,b.adaptive_points);if(issue)throw Error(issue);return {b,x};}

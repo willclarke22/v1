@@ -6,9 +6,12 @@ import {ROUTE_IDENTITY} from '../learning-intelligence/r681/r694b10-identity-pro
 const ui=readFileSync(new URL('../../../ui/learning-space-v2/learning-space.tsx',import.meta.url),'utf8');
 const css=readFileSync(new URL('../../../ui/learning-space-v2/space.module.css',import.meta.url),'utf8');
 assert.equal(shortTopicTitle('P versus NP and why it matters'),'P vs NP');assert.equal(shortTopicTitle('Any new topic title'),'Any new topic title');
-assert(ROUTE_IDENTITY.includes('2–5 words and at most 55 characters'));
-for(const id of ['myway','topics','model-a','model-b','cost'])assert(ui.includes(`id:'${id}'`));
-assert(!ui.includes('myway-auto-discovery'));assert(!ui.includes('Discover while learning'));assert(ui.includes('startDiscovery();'));assert(ui.includes('Discovery API:'));
+assert(ROUTE_IDENTITY.includes('2–5 words, preferably under 40 characters'));
+assert.equal(shortTopicTitle('Building number sense and connecting equations, graphs, and real-world applications'),'Mathematical Intuition');
+assert.equal(shortTopicTitle('Facial nerve lesions and upper vs. lower motor neuron innervation'),'Facial Motor Pathways');
+const unknown='A very long unfamiliar title that retains the full semantic distinction';const short=shortTopicTitle(unknown);assert(Array.from(short).length<=40&&short.endsWith('…'));assert.equal(shortTopicTitle('A concise topic'),'A concise topic');
+for(const id of ['myway','topics','model-a','model-a2','model-b','cost'])assert(ui.includes(`id:'${id}'`));
+assert(!ui.includes('myway-auto-discovery'));assert(!ui.includes('Discover while learning'));assert(ui.includes('discoveryOpportunity(id,j,discoveryOpenRef.current,discoveryInFlight.current)'));assert(ui.includes('Discovery API:'));
 assert(ui.indexOf('styles.selectionCard')<ui.indexOf('styles.journeyUpdates'));assert(ui.includes('<ModelBPanel'));assert(css.includes('overflow-x:auto;overflow-y:hidden'));assert(css.includes('left:calc(var(--left-offset) + 24px);right:calc(var(--right-offset) + 24px)'));
 const state={mode:'real',learner:'space-live',topics:[{id:'t',title:'Topic'}],turns:[],records:[],observations:[],events:[],artifacts:{a:{id:'a',topic_id:'t',title:'Original',narration:[{id:'intro',text:'Original narration'}],html_fragment:'PRIVATE_EXECUTABLE'},b:{id:'b',topic_id:'t',parent_id:'a',title:'Revised',narration:[{id:'intro',text:'Revised narration'}],html_fragment:'PRIVATE_EXECUTABLE'}}};
 const before=JSON.stringify(state),snap=learnerSnapshot({state});assert.equal(JSON.stringify(state),before);assert.equal(snap.creations.length,2);assert.equal(snap.creations[1].parent_id,'a');assert.equal(snap.creations[1].narration[0].text,'Revised narration');assert(!JSON.stringify(snap).includes('PRIVATE_EXECUTABLE'));assert(!JSON.stringify(snap).includes('html_fragment'));

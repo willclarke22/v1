@@ -20,5 +20,5 @@ const inventory=spawnSync(process.execPath,[path.join(root,'scripts/myway-founda
 if(inventory.status!==0){failures++;console.error('FAIL dependency inventory check');}
 if(process.platform!=='win32')console.log('SKIPPED Windows kernel job lifecycle test (Windows only).');
 console.log('NOT RUN: actual Chromium rendering/recording, Next.js build, live model and database checks.');
-console.log(`B.14.2 OFFLINE REGRESSION: ${list.length+1-failures}/${list.length+1} passed; ${failures} failed.`);
+console.log(`B.14.6 OFFLINE REGRESSION: ${list.length+1-failures}/${list.length+1} passed; ${failures} failed.`);
 process.exitCode=failures?1:0;
