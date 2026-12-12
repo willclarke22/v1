@@ -13,6 +13,7 @@ import {normalizeObservation} from './evidence.mjs';
 import {markContext} from '../../learning-intelligence/r681/revision.mjs';
 import {compose} from '../../learning-intelligence/r681/composition.mjs';
 import {journeyHistory} from './journey-history.mjs';
+import {chapterThumbnail} from './chapter-thumbnail.mjs';
 import {learnerSnapshot,failedRevisionSummaries} from './learner-observability.mjs';
 import {continuationCandidate} from '../../learning-intelligence/r681/adaptive.mjs';
 import {LIVE_SESSION,LIVE_MODELS,LIVE_SETTINGS} from '../../../../lib/myway-runtime/config.mjs';
@@ -110,5 +111,5 @@ export async function createLiveBridge({output,engineOptions={},enabled=false,au
   }finally{exportContext=null;finishOperation();kick();}
  }
  scheduleDrain().then(()=>kick());
- return {entries,status,operationStatus:(id,scope)=>receipts.status(id,scope),startDelivery:(kind,scope,p,work)=>receipts.start(kind,scope,p,work),inspectJourney:async id=>journeyHistory((await request('state')).state,id,entries().find(e=>e.id===id)),inspectLearner:async()=>learnerSnapshot(await request('state?inspect_discovery=yes'),{failedRevisions:failedRevisionSummaries(output,LIVE_SESSION)}),dispatch,event,followup,continueEntry,continuationStatus,revisionAction,exportJourney,deliveryVersion:catalogVersion,validToken:s=>equals(s,cap),close:()=>{closed=true;clearTimeout(timer);engine.closeAllConnections();engine.close();}};
+ return {entries,status,operationStatus:(id,scope)=>receipts.status(id,scope),startDelivery:(kind,scope,p,work)=>receipts.start(kind,scope,p,work),inspectThumbnail:(id,chapter)=>chapterThumbnail(sessionDir,entries().find(e=>e.id===id),chapter),inspectJourney:async id=>journeyHistory((await request('state')).state,id,entries().find(e=>e.id===id)),inspectLearner:async()=>learnerSnapshot(await request('state?inspect_discovery=yes'),{failedRevisions:failedRevisionSummaries(output,LIVE_SESSION)}),dispatch,event,followup,continueEntry,continuationStatus,revisionAction,exportJourney,deliveryVersion:catalogVersion,validToken:s=>equals(s,cap),close:()=>{closed=true;clearTimeout(timer);engine.closeAllConnections();engine.close();}};
 }
