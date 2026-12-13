@@ -2,11 +2,34 @@
 import base64, hashlib, html, json, os, shutil, sys, time
 from pathlib import Path
 
+def creative_plan(cues):
+    # Preserve every cue and allocate extra samples to the longest under-sampled intervals.
+    counts=[3]*len(cues)
+    while sum(counts)+2<=96:
+        eligible=[i for i,n in enumerate(counts) if n<7 and cues[i]['duration']/(n-1)>2.0]
+        if not eligible: break
+        i=max(eligible,key=lambda i:(cues[i]['duration']/(counts[i]-1),-i))
+        counts[i]+=2
+    return [[round(.03+.94*j/(n-1),6) for j in range(n)] for n in counts]
+
+def creative_delta(before,after):
+    from PIL import Image, ImageChops, ImageStat
+    from io import BytesIO
+    def small(b): return Image.open(BytesIO(b)).convert('RGB').resize((160,90),Image.Resampling.BOX)
+    diff=ImageChops.difference(small(before),small(after))
+    mean=sum(ImageStat.Stat(diff).mean)/3/255
+    # max channel avoids missing single-channel motion. Threshold filters compression noise.
+    channels=diff.split();peak=ImageChops.lighter(ImageChops.lighter(channels[0],channels[1]),channels[2]);frac=sum(peak.histogram()[13:])/(160*90)
+    return {'mean_abs_rgb_fraction':round(mean,5),'changed_pixel_fraction':round(frac,5),'low_change_hint':mean<.005 and frac<.015}
+
 def main(jobfile):
     root=Path(jobfile).resolve().parent
     job=json.loads(Path(jobfile).read_text(encoding='utf-8'))
+    creative=job.get('profile')=='creative-v1'
     deadline=time.monotonic()+min(115,job['deadline_seconds'])
     report={'html_sha256':job['html_sha256'],'status':'unavailable','sheets':[], 'samples':[], 'interactions':[], 'issues':[], 'simulated_only':True, 'timing':'Estimated duration, sampled progression with playing true; not final narration audio or full player.', 'network_attempts':0}
+    if creative:
+        report.update(profile='creative-v1',coverage={'planned_samples':sum(map(len,creative_plan(job['cues']))),'captured_samples':0,'complete':False},cue_development=[],metric_note='Downsampled JPEG pixel differences are descriptive between sampled frames only; low change is not a quality judgment. Changes can reflect text, camera, or rendering noise; motion between samples can be missed. Estimated narration, not generated audio.')
     def save():
         (root/'report.json').write_text(json.dumps(report,ensure_ascii=True),encoding='utf-8')
     def check():
@@ -59,7 +82,30 @@ def main(jobfile):
                     b=sheet.screenshot(type='jpeg',quality=66,timeout=5000);name=f'sheet-{idx}.jpg';(root/name).write_bytes(b)
                     report['sheets'].append({'file':name,'sha256':hashlib.sha256(b).hexdigest(),'caption':caption})
                 items=[]
-                for i,cue in enumerate(job['cues']):
+                if creative:
+                    plan=creative_plan(job['cues']);prev_global=None;prev_global_at=None
+                    for i,cue in enumerate(job['cues']):
+                        prev=None;prev_at=None;intervals=[]
+                        for p in plan[i]:
+                            at=render(cue,p,playing=True);b=screenshot();label=f'{i+1:02d} {cue["id"][:22]} · {p:.0%} · {at:.1f}s';items.append((label,b))
+                            sample={'cue_id':cue['id'],'progress':p,'estimated_time':round(at,2),'sha256':hashlib.sha256(b).hexdigest()}
+                            if prev is not None:
+                                delta=creative_delta(prev,b);sample['from_previous_within_cue']=delta;intervals.append((prev_at,at,delta['low_change_hint']))
+                            elif prev_global is not None:
+                                sample['from_previous_cue']=creative_delta(prev_global,b)
+                            report['samples'].append(sample);prev=b;prev_at=at;prev_global=b;prev_global_at=at
+                            report['coverage']['captured_samples']+=1
+                            if len(items)==20:
+                                contact(items,f'Enhanced chronological samples {len(report["samples"])-19}–{len(report["samples"])}; cue and estimated time on each frame.');items=[]
+                        spans=[]
+                        for a,z,low in intervals:
+                            if low:
+                                if spans and abs(spans[-1][1]-a)<.001:spans[-1][1]=z
+                                else:spans.append([a,z])
+                        report['cue_development'].append({'cue_id':cue['id'],'estimated_start':round(starts[cue['id']],2),'estimated_duration':round(cue['duration'],2),'sample_count':len(plan[i]),'low_change_sample_spans':[{'start':round(a,2),'end':round(z,2)} for a,z in spans]})
+                    if items:contact(items,f'Enhanced chronological samples {len(report["samples"])-len(items)+1}–{len(report["samples"])}; cue and estimated time on each frame.');items=[]
+                    report['coverage']['complete']=True
+                for i,cue in enumerate([] if creative else job['cues']):
                     for p in (.03,.50,.97):
                         at=render(cue,p,playing=True);b=screenshot();label=f'{i+1:02d} {cue["id"][:22]} · {p:.0%} · {at:.1f}s';items.append((label,b))
                         report['samples'].append({'cue_id':cue['id'],'progress':p,'estimated_time':round(at,2),'sha256':hashlib.sha256(b).hexdigest()})
@@ -81,7 +127,7 @@ def main(jobfile):
                     # Keep bounded synthetic reports; any instructions in them are untrusted scene data.
                     summary=json.dumps(observed,ensure_ascii=True)[:3000]
                     items.extend([(f'Test {i+1} before · {a["cue_id"][:22]}',before),(f'Test {i+1} after · {a["gesture"]}',after)])
-                    report['interactions'].append({'action':a,'estimated_time':round(at,2),'host_time_held_by_preview':True,'scene_requested_hold':holding,'jpeg_changed':before!=after,'synthetic_events_excerpt':summary})
+                    report['interactions'].append({'action':a,'estimated_time':round(at,2),'host_time_held_by_preview':True,'scene_requested_hold':holding,'jpeg_changed':before!=after,'synthetic_events_excerpt':summary,**({'pixel_change':creative_delta(before,after)} if creative else {})})
                 if items:contact(items,'Simulated interaction before/after pairs, not proof of learner behavior or successful host hold.')
                 if report['network_attempts']:raise RuntimeError('Network attempt blocked in isolated preview')
                 report['status']='rendered'
@@ -89,6 +135,17 @@ def main(jobfile):
     except Exception as exc:
         report['issues'].append(str(exc)[:600]);report['reason']=str(exc)[:350]
     # Do not produce an unbounded multimodal payload. Images stay local until validated by Node.
+    if creative and report['sheets']:
+        # Same provider byte budget as standard inspection. Re-encode only if required;
+        # contact-sheet hashes bind exact transmitted bytes, not the original full-size frames.
+        from PIL import Image
+        from io import BytesIO
+        originals=[(root/s['file']).read_bytes() for s in report['sheets']]
+        for quality in (56,44,32,24):
+            if sum((root/s['file']).stat().st_size for s in report['sheets'])<=750000:break
+            for sheet,raw in zip(report['sheets'],originals):
+                buf=BytesIO();Image.open(BytesIO(raw)).convert('RGB').save(buf,format='JPEG',quality=quality,optimize=True);b=buf.getvalue();(root/sheet['file']).write_bytes(b);sheet['sha256']=hashlib.sha256(b).hexdigest()
+            report['contact_sheet_quality']=quality
     if sum((root/s['file']).stat().st_size for s in report['sheets'])>750000:
         report['status']='unavailable';report['reason']='Preview image budget exceeded';report['sheets']=[]
     save()

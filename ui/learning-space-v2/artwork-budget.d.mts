@@ -1,0 +1,9 @@
+export const LEVELS:number[];
+export function textureBytes(w:number):number;
+export function budgetFor(q:string):number;
+export type ArtworkRequest={key:string;id:string;width:number;bytes:number};
+export type ArtworkItem={topicId:string;artworkId:string;widths:number[];pixels:number;visible:boolean;selected:boolean};
+export function planArtwork(items:ArtworkItem[],quality:string,maxSize:number,budget?:number,previous?:Map<string,ArtworkRequest>):Map<string,ArtworkRequest>;
+export class ArtworkPool<T>{constructor(load:(x:ArtworkRequest,s:AbortSignal)=>Promise<T>,dispose:(v:T)=>void,wake:()=>void);update(plan:Map<string,ArtworkRequest>):void;get(key:string):T|null;close():void;}
+export function planContinuity(items:ArtworkItem[],quality:string,maxSize:number,budget?:number,previous?:Map<string,ArtworkRequest>):{base:Map<string,ArtworkRequest>;detail:Map<string,ArtworkRequest>};
+export function lightingFor(luminance:number,fill:number,rim:number):{fill:number;rim:number};

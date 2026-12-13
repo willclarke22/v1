@@ -5,6 +5,8 @@ import http from 'node:http';
 import {exportDiagnostics} from './export-diagnostics.mjs';
 import {createEvidenceStore} from './evidence.mjs';
 import {createLiveBridge} from './live.mjs';
+import {openArtworkLibrary} from './artwork-library.mjs';
+import {readArtworkPreview} from './live-artwork.mjs';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {compose,timedPlan} from '../../learning-intelligence/r681/composition.mjs';
@@ -33,8 +35,10 @@ export function loadReplay(dir=folder){
   return {id,title:i===0?'Why the whole face is affected':'Where the signal stops',total:plan.total,cues,revision_ids:plan.revision_ids};});
  return {chapters,scenes,audio};
 }
-export function createReplayServer({dir=folder,port=LOCAL_PORTS.replay,registry=path.join(folder,'sessions.json'),researchRoot=path.join(storage.research,'r62','real'),live=null,includeSavedReplay=!live}={}){
+export function createReplayServer({dir=folder,port=LOCAL_PORTS.replay,registry=path.join(folder,'sessions.json'),researchRoot=path.join(storage.research,'r62','real'),live=null,includeSavedReplay=!live,artworkDir=path.join(storage.backup,'sphere-artwork-v1'),sceneFrame=frameFor}={}){
  const entries=new Map();
+ let artwork=live?openArtworkLibrary(artworkDir):null,artworkStamp=null;
+ const refreshArtwork=()=>{try{const stat=fs.statSync(path.join(artworkDir,'manifest.json'));const stamp=stat.mtimeMs+':'+stat.size;if(stamp===artworkStamp)return;const next=openArtworkLibrary(artworkDir);if(next){artwork=next;artworkStamp=stamp;}}catch{/* Keep last verified catalog on temporary failure. */}};
  if(includeSavedReplay){const original=loadReplay(dir);entries.set(LEGACY,{...original,id:LEGACY,title:'Upper and Lower Motor Neurons',description:'Facial motor pathways, bilateral cortical innervation and the distinction between upper and lower motor neuron lesions.',legacyFit:true});
  for(const sid of registeredSessions(registry)){try{for(const e of buildSession(checkedPath(researchRoot,sid),sid))entries.set(e.id,e);}catch(e){console.error('Registered journey unavailable:',sid,e.message);}}}
  const evidence=createEvidenceStore(path.join(dir,'replay-observations'));
@@ -54,6 +58,7 @@ export function createReplayServer({dir=folder,port=LOCAL_PORTS.replay,registry=
     const reply=(code,j)=>send(code,'application/json',JSON.stringify(j),cors);if(req.method==='OPTIONS')return send(204,'text/plain','',cors);
     if(!live)return reply(200,{enabled:false});const action=p.slice(6);
     try{if(req.method==='GET'&&action==='status')return reply(200,await live.status());
+     if(req.method==='GET'&&['artwork-catalog','artwork-texture'].includes(action)){if(!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});refreshLive();refreshArtwork();const current=[...entries.values()],preview=live.artworkBusy?.()?readArtworkPreview(artworkDir):null;if(action==='artwork-catalog'){const catalog=artwork?.catalog(current)??{};if(preview)catalog[preview.experience_id]=preview.descriptor;return reply(200,{artwork:catalog});}const b=preview&&url.searchParams.get('id')===preview.descriptor.id&&Number(url.searchParams.get('width'))===256?preview.bytes:artwork?.texture(current,url.searchParams.get('id'),Number(url.searchParams.get('width')));return b?send(200,'image/jpeg',b,cors):reply(404,{error:'Artwork unavailable'});}
      if(req.method==='GET'&&action==='journey-history'){if(!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});const id=url.searchParams.get('experience');if(!/^live-[a-f0-9]{32}$/.test(id??''))return reply(400,{error:'Invalid experience'});return reply(200,await live.inspectJourney(id));}
      if(req.method==='GET'&&action==='chapter-thumbnail'){if(!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});const id=url.searchParams.get('experience'),chapter=url.searchParams.get('chapter');if(!/^live-[a-f0-9]{32}$/.test(id??'')||!/^t[0-9]+-bx$/.test(chapter??''))return reply(400,{error:'Invalid chapter'});return reply(200,{thumbnail:await live.inspectThumbnail(id,chapter)});}
      if(req.method==='GET'&&action==='learner-inspector'){if(!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});return reply(200,await live.inspectLearner());}
@@ -83,7 +88,7 @@ export function createReplayServer({dir=folder,port=LOCAL_PORTS.replay,registry=
    if(p.startsWith('/audio/')){const b=audio.get(p.slice(7));if(!b)return send(404,'text/plain','Unknown audio');
     // Seeking needs HTTP byte ranges. Only one bounded range; no file path resolution.
     const range=req.headers.range;if(range){const m=/^bytes=(\d+)-(\d*)$/.exec(range);if(!m)return send(416,'text/plain','Invalid range',{'Content-Range':`bytes */${b.length}`});const a=Number(m[1]),z=m[2]?Math.min(b.length-1,Number(m[2])):b.length-1;if(!Number.isSafeInteger(a)||!Number.isSafeInteger(z)||a>z||a>=b.length)return send(416,'text/plain','Invalid range',{'Content-Range':`bytes */${b.length}`});return send(206,'audio/wav',b.subarray(a,z+1),{'Accept-Ranges':'bytes','Content-Range':`bytes ${a}-${z}/${b.length}`,'Content-Length':z-a+1});}return send(200,'audio/wav',b,{'Accept-Ranges':'bytes','Content-Length':b.length});}
-   if(p.startsWith('/scene/')){const a=scenes.get(p.slice(7)),channel=url.searchParams.get('channel');if(!a||!channel||!/^[a-f0-9]{32}$/.test(channel))return send(404,'text/plain','Unknown scene');const f=entry.legacyFit?fitSavedScene(nativeFrame(a,channel),channel):a.policy.allowed&&a.policy.kind!=='text'?addGenericGesture(fitImmersiveScene(frameFor(a.artifact,a.policy.kind,channel),a.policy.kind),channel):null;if(!f)return send(404,'text/plain','Scene unavailable');return send(200,'text/html; charset=utf-8',addViewportDiagnostics(f,channel,entry.legacyFit?'legacy':'authored').html,{'Content-Security-Policy':f.csp+`; frame-ancestors http://${host} ${ancestors}`});}
+   if(p.startsWith('/scene/')){const a=scenes.get(p.slice(7)),channel=url.searchParams.get('channel');if(!a||!channel||!/^[a-f0-9]{32}$/.test(channel))return send(404,'text/plain','Unknown scene');const f=entry.legacyFit?fitSavedScene(nativeFrame(a,channel),channel):a.policy.allowed&&a.policy.kind!=='text'?addGenericGesture(fitImmersiveScene(sceneFrame(a.artifact,a.policy.kind,channel,entry),a.policy.kind),channel):null;if(!f)return send(404,'text/plain','Scene unavailable');return send(200,'text/html; charset=utf-8',addViewportDiagnostics(f,channel,entry.legacyFit?'legacy':'authored').html,{'Content-Security-Policy':f.csp+`; frame-ancestors http://${host} ${ancestors}`});}
    return send(404,'text/plain','Not found');
   }catch(e){console.error('Replay request failed:',e.message);if(!res.headersSent)send(500,'text/plain','Saved replay unavailable');else res.end();}
  });

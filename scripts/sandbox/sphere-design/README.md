@@ -1,6 +1,21 @@
-# Sphere Design Lab — B.14.6.2a
+# Sphere Design Lab — B.14.6.2c.1
 
-Start MyWay normally and open `http://localhost:3001/myway-sphere-lab/index.html`. This is a self-contained browser lab, not a replacement for the Learning Space. No live session endpoint, model provider, storage write, or production scene component is used. The Learning Space link leaves the lab. The default six studies and four versions are authored examples, NOT model results or mastery measures.
+## Surface-first research (active)
+
+Launch as before, optionally with `--report`. The existing 12 collections remain intact and selectable. In the left panel choose an authored surface study and click Open surface study. Surface tab shows the true 2:1 texture, source, 1024/2048 resolution, local import/export and the new Model B brief. Three authored studies are not model outputs. Evolve example adds a version; other edits use Save version. Map textures are JPEG, and source is retained in this browser session; export the brief to retain current source and export versions to retain images. No texture crossfade yet. The GPU uses continuous mesh UV, repeat/mipmaps for power-of-two maps, north at top. Non-power-of-two maps use clamped sampling; 2048×1024 preferred. Software uses inverse-rotated spherical coordinates, bilinear sampling and approximate orthographic lighting; not GPU parity. The worker is isolated and timed, no provider/network. The old interior paid runner CLI is disabled; old reports, historical prompt and mock tests remain for comparison. The new surface prompt is exported but not yet connected to paid calls. Separate normal/height/emission maps, exterior relief, texture crossfades and multi-design LOD remain follow-up experiments.
+
+
+From the repository root run `node scripts/sandbox/sphere-design/Start-MyWay-SphereLab.mjs` and open `http://127.0.0.1:3002/`. The regular Learning Space on port 3001 can stay open. Stop any older standalone launcher first. This is a self-contained browser lab, not a replacement for the Learning Space. No live session endpoint, model provider, storage write, or production scene component is used. The Learning Space link leaves the lab. The default six studies and four versions are authored examples, NOT model results or mastery measures.
+
+## Browse generated research designs in one lab
+
+Stop the old lab launcher (Ctrl+C), then run from the repository root:
+
+```powershell
+node scripts/sandbox/sphere-design/Start-MyWay-SphereLab.mjs --report "$env:USERPROFILE\Downloads\MyWay-SphereResearch-20261212-141608"
+```
+
+Use the Model B design library dropdown in the left panel to switch between the original report collections. Versions are independent; edits and saved versions remain in memory until refresh. Export versions to retain edits; original report files remain read-only. The optional launcher reads only explicitly named top-level version bundles, embeds validated inert data in the lab page, and does not open new browser tabs or send model requests. Without `--report` the original lab works unchanged. The lab must be restarted to change reports. The existing single-file import remains available.
 
 ## Controls
 - Orbit with pointer drag; wheel zoom; right-drag roll; Shift-drag translate. Arrow keys orbit the focused canvas, Enter enters the mock preview, Escape exits. Overview / focus / restore distance / reset, double-click the sphere to enter. Mock entry displays a saved still if selected; it does not execute the saved teaching scene. These approximate current production navigation, not exact TrackballControls reuse. No relationship lines in a one-sphere mock.
@@ -24,3 +39,40 @@ Executable authoring is a separate experimental option: JavaScript source receiv
 
 ## Validation
 Linux regression suite and isolated Chromium software renderer tested. Browser harness in `browser-selftest.py` substitutes only the blocked local navigation transport (inlines modules and author frame, no network), uses actual renderer and real pointer events. Run with the optional verified preview pack as its argument; requires Python Playwright and Chromium. Full Next.js build, production GPU WebGL renderer, Windows installer, real Model B design calls and learner acceptance are not tested. The software fallback is only an approximation; compare visual fidelity on your computer. Production integration, arbitrary GPU authoring, model output quality/evolution experiments and multi-sphere LOD stress are subsequent stages.
+
+## B.14.6.2b — matched Model B research
+The lab UI still never calls a provider. The separate `research.mjs` runner first prints a no-cost plan, using an exported preview pack (see above). It tests the same configured GPT-6.2 Sol high model and per-call bound for each arm: direct JSON versus isolated procedural JavaScript returning the same validated JSON. The previous design is arm-specific; no future chapters are included. Only the current verified creator crop and text of chapters through that step are sent. No actual learner interactions, state, credentials or teaching HTML are sent by the runner. The preview context/images are private and still require explicit permission to send.
+
+```powershell
+$pack = "$env:USERPROFILE\Downloads\myway-sphere-preview-pack.json"
+node scripts/sandbox/sphere-design/research.mjs --pack $pack --max-chapters 3
+# After reviewing the plan and current rates, explicitly authorize the selected scope:
+$out = Join-Path "$env:USERPROFILE\Downloads" ("MyWay-SphereResearch-" + (Get-Date -Format yyyyMMdd-HHmmss))
+node scripts/sandbox/sphere-design/research.mjs --pack $pack --max-chapters 3 --out $out --authorize-usd 10 --send-private-previews
+if (Test-Path -LiteralPath $out) { Compress-Archive -LiteralPath $out -DestinationPath "$out.zip" }
+```
+Adjust the authorization to the displayed reservation; $10 is an example, not a recommendation or live price quote. Use `--topic "<exact full topic title>"` for a focused test. Default is all topics, up to the first three playable chapters each in captured order. Maximum 48 calls; each call reserves $0.32 at baseline rates ($2 input/$10 output per million; not refreshed). A reservation is an estimate, not a provider-enforced hard spending limit. No auto retry; missing usage stops the experiment with unknown billing. A failed candidate stops its own evolution arm so later steps never silently start with a stale prior. Provider errors stop all requests. The runner performs browser preflight and cropping before the first paid request. Existing private Playwright runtime is used if installed; otherwise `MYWAY_PYTHON` or `python` with Playwright Chromium installed. No package installation is automatic.
+
+Open `compare.html` in the new external output folder for paired renders, rationale, costs, errors and version links; import a `topic-XX-<arm>-versions.json` in the lab Design tab to play that arm's evolution. Reports preserve requests, raw responses, designs, source/previous digests, browser jobs and perspective/close/orbit/distance frames. Headless software or GPU fallback and synthetic 100-sphere benchmark are not production GPU evidence. Review actual hardware in the live lab. Keep reports and private packs outside Git; inspect before sharing. Do not interpret model-supplied rationale as hidden reasoning or learner mastery.
+
+### B.14.6.2c.2 texture timing
+Default authoring resolution is 1024 × 512; 2048 × 1024 remains selectable. The worker has a 20-second hard timeout, with a 30-second independent host deadline. The lab pauses rendering during texture authoring and resumes on success or failure. No model calls are enabled.
+
+### B.14.6.2c.3 high-resolution surface research
+Surface tab: 1K/2K/4K/8K authoring, original 2:1 PNG/JPEG/WebP import up to 8192×4096 (24 MiB encoded), download full master. Generic legacy image import is unchanged. Auto display selects a texture tier from projected diameter, device pixel ratio and MAX_TEXTURE_SIZE, with a 250 ms stable-tier debounce. Native mode forces master width up to hardware cap. Software sampling is capped at 4K with an approximate rendered disc up to 768 pixels; it is not equivalent to GPU inspection. Only the selected sphere is textured; placeholder stress spheres still use simple materials. Master decode consumes CPU memory independently of uploaded tier. GPU memory estimates assume RGBA and mipmaps; driver overhead, compression, canvas copies and other allocations are excluded. Generated JPEG textures are cached in browser IndexedDB by author source/version/resolution, with a 24-entry/64 MiB approximate encoded string budget and LRU eviction; clear cache to regenerate. Imported private images are not automatically persisted. If persistent storage is unavailable, a bounded same-tab cache is used; it is lost on refresh. Cache can be cleared by browser. Non-deterministic author source is not guaranteed to reproduce the same image at other resolutions. Worker hard deadlines 20/40/80/120 s, host +15 s; generation runs off main thread but preview rendering pauses. High-res encoding/decoding/upload can still cause short UI stalls and memory pressure. No provider enabled. Turbulent atmosphere is an authored benchmark, not a Jupiter reconstruction. For the original Jupiter image use Surface > Import 2:1 texture, and select Native to assess GPU support. Existing generated design library remains available. Bundle import cap 100 MiB; large collections may need individual master exports. No production Learning Space changes.
+
+## B.14.6.2c.4: surface-only Model B pilot
+
+The approved creative prompt is exported by `public/myway-sphere-lab/surface.mjs` and used verbatim by `surface-research.mjs`. The production teaching prompt and archived interior CLI are not activated or changed. Default selection: the first verified chapter for each of Mathematical Intuition and Parsing Complex Spanish Sentences (two paid calls). Planning without authorization is offline. Explicit consent and a new report directory outside the repo are required to run. Pricing estimates use the existing repository rates, not independently verified provider pricing or an enforced provider cap. No retry on uncertain billing.
+
+```powershell
+$pack = "$env:USERPROFILE\Downloads\MyWay-SpherePreview-20261212-140918.json"
+node scripts/sandbox/sphere-design/surface-research.mjs --pack $pack
+# Optional fresh pack: export-preview-pack.mjs <session> <new JSON> --include-turn-context
+# Explicit paid run after review:
+node scripts/sandbox/sphere-design/surface-research.mjs --pack $pack --out <new-external-directory> --authorize-usd 0.64 --send-private-previews
+```
+
+The optional richer export includes original saved turn text, the saved learner brief (provisional model interpretation), and same-turn clarification if present. It deliberately excludes later interactions and does not claim comprehensive behavioral evidence. The old pack remains valid. Private previews/context and generated source are sent only to the configured provider after consent. The exact request, raw response, usage, source, and local textures are saved privately outside Git. A browser preflight compiles a fixture at all three sizes before the first request. The actual existing surface worker compiles the returned source offline at 1024, 2048 and 4096 widths; this is not image API generation. An invalid candidate skips its dependent chapters. A later sequential run can use `--max-chapters 2` or `3` (a fresh experiment, not resume); it receives only visible chapters, previous source and previous 1K flat artwork. No automatic paid repair or live session write.
+
+Open the existing and new report together with `node scripts/sandbox/sphere-design/Start-MyWay-SphereLab.mjs --report <old-report> --report <new-surface-report>`. Generated collections appear as Surface in the library, showing the precompiled 4K master with source in the Surface tab for optional local edits/regeneration. The exact smaller textures remain separate report files. Loading a collection never executes its source automatically. The browser cache may store generated artwork when explicitly regenerated. No new source or private report is committed by the runner. Keep the report and any export private. Limit: surface bundles are capped at 34 MB each, aggregate library at 100 MB. The report captures flat textures, not automatic GPU screenshots; visual quality and seam inspection are evaluated in the interactive lab. 8K remains a local option, not part of the paid pilot.
