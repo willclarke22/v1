@@ -34,9 +34,9 @@ with tempfile.TemporaryDirectory(prefix='myway-experience-browser-') as td:
     # Substitute only HTTP I/O and module loading on systems blocking Chromium navigation.
     source=(here/'experience-player.js').read_text();runtime=(here/'interactive-lab-runtime.mjs').read_text();contract=(here/'experience-contract.mjs').read_text();source=source.replace("import {createInteractiveClock,acceptFrameMessage} from '/interactive-lab-runtime.mjs';",runtime).replace("import {experienceCues,validateExperienceAction,validateExperienceSnapshot} from '/experience-contract.mjs';",contract).replace('export const ','const ').replace('export function ','function ')
     # The generated fixture already declares its own channel; do not substitute frame code.
-    start=source.index('const id=new URLSearchParams');end=source.index('if(!data.interactive)',start);source=source[:start]+'const id='+json.dumps(id)+';const data='+json.dumps(manifest)+';'+source[end:]
+    start=source.index('let id=params.get');end=source.index('if(!data.interactive)',start);source=source[:start]+'const id='+json.dumps(id)+';const data='+json.dumps(manifest)+';'+source[end:]
     source=source.replace('scene.src=data.frame;', 'scene.srcdoc='+json.dumps((root/'frame.html').read_text()).replace('</','<\\/')+';')
-    source=source.replace("audio.src='/film-agent/api/audio/'+manifest.id+'?line='+encodeURIComponent(cue.audio)", 'audio.src='+json.dumps('data:audio/wav;base64,'+base64.b64encode(wav).decode()))
+    source=source.replace("audio.src=(manifest.audio_base??('/film-agent/api/audio/'+manifest.id+'?line='))+encodeURIComponent(cue.audio)", 'audio.src='+json.dumps('data:audio/wav;base64,'+base64.b64encode(wav).decode()))
     markup=(here/'experience-player.html').read_text().replace('<link rel="stylesheet" href="/interactive-lab.css">','<style>'+(here/'interactive-lab.css').read_text()+'</style>').replace('<script type="module" src="/experience-player.js"></script>','').replace('</body>','<script>'+source.replace('</script','<\\/script')+'</script></body>');page.set_content(markup)
    else:page.goto(origin+'/experience-player?id='+id)
    page.locator('#play:enabled').wait_for(timeout=12000)

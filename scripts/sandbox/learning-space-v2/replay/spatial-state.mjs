@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
+import {artisticChapter} from './artistic-chapter.mjs';
 import {checkedPath} from './library.mjs';
 import {dependencyState} from '../../learning-intelligence/r681/learner-memory.mjs';
 import {MINILM_MODEL,MIN_DISTANCE,normalizeEmbedding,embeddingText,placeTopic} from '../../../../lib/learning-space-v2/space-core.mjs';
@@ -17,7 +18,7 @@ const eid=(sid,id)=>'live-'+hash([sid,id]).slice(0,32);
 const topicId=(sid,id)=>'local-'+eid(sid,id);
 function readJson(file,limit=64*1024*1024){const st=fs.lstatSync(file);if(!st.isFile()||st.isSymbolicLink()||st.size>limit)throw Error('Invalid local spatial source');return JSON.parse(fs.readFileSync(file,'utf8'));}
 function readState(output,sid){const file=path.join(output,'real',sid,'state.json');if(!fs.existsSync(file))return null;const s=readJson(checkedPath(output,'real',sid,'state.json'));if(s.mode!=='real'||s.learner!==sid||!Array.isArray(s.topics)||!Array.isArray(s.turns)||!s.artifacts)throw Error('Wrong learner spatial source');return s;}
-export function spatialTopics(state){if(!state)return [];const rows=[];for(const topic of state.topics){const roots=state.turns.filter(t=>t.topic_id===topic.id).map(t=>state.artifacts[t.variants?.bx]).filter(a=>a&&a.variant==='bx'&&!a.parent_id&&a.topic_id===topic.id&&a.narration?.length&&validHash(a.content_sha256));if(!roots.length)continue;const first=roots[0],last=roots.at(-1);rows.push({id:topicId(state.learner,topic.id),topicId:topic.id,activeExperienceId:eid(state.learner,topic.id),title:text(topic.title,'Learning topic'),semanticDescription:text(topic.semantic_description??topic.description??first.teaching_intent,'Saved learning experience'),identity:hash([topic.id,first.id,first.content_sha256,first.created_at]),latestArtifactId:last.id,latestArtifactHash:last.content_sha256,source:'learner'});}return rows;}
+export function spatialTopics(state,artisticReader=null){if(!state)return [];const rows=[];for(const topic of state.topics){const roots=state.turns.filter(t=>t.topic_id===topic.id).map(t=>{const a=state.artifacts[t.variants?.bx];if(a&&a.variant==='bx'&&!a.parent_id&&a.topic_id===topic.id&&a.narration?.length&&validHash(a.content_sha256))return a;const c=artisticChapter(t,artisticReader);return c?{id:c.id,content_sha256:c.root_sha256,created_at:c.created_at}:null;}).filter(Boolean);if(!roots.length)continue;const first=roots[0],last=roots.at(-1);rows.push({id:topicId(state.learner,topic.id),topicId:topic.id,activeExperienceId:eid(state.learner,topic.id),title:text(topic.title,'Learning topic'),semanticDescription:text(topic.semantic_description??topic.description??first.teaching_intent,'Saved learning experience'),identity:hash([topic.id,first.id,first.content_sha256,first.created_at]),latestArtifactId:last.id,latestArtifactHash:last.content_sha256,source:'learner'});}return rows;}
 // No semantic similarity, inferred edges, or legacy unversioned evidence may create a line.
 export function spatialRoots(state,rows){if(!state)return {roots:[],withheld:0};const records=arr(state.records),byId=new Map(records.map(r=>[r.id,r])),obs=new Map(arr(state.observations).map(o=>[o.id,o])),topics=new Map(rows.map(t=>[t.topicId,t.id]));const roots=[];let withheld=0;
  const support=r=>arr(r.evidence?.supports_current).filter(id=>obs.has(id));
@@ -29,11 +30,11 @@ export function spatialRoots(state,rows){if(!state)return {roots:[],withheld:0};
  }return {roots,withheld};}
 function viewed(state,row){return arr(state.events).some(e=>e.type==='cue_presented'&&e.source==='host'&&(e.details?.composition_root===row.latestArtifactId||e.artifact_id===row.latestArtifactId||state.artifacts[e.artifact_id]?.parent_id===row.latestArtifactId)&&validHash(e.artifact_sha256)&&state.artifacts[e.artifact_id]?.content_sha256===e.artifact_sha256);}
 async function embed(texts,fetchImpl){return (await requestMiniLM(texts,{transport:fetchImpl})).map(v=>normalizeEmbedding(MINILM_MODEL,v));}
-export function createSpatialStore({output,sid='space-live',fetchImpl=globalThis.fetch,now=()=>Date.now()}={}){
+export function createSpatialStore({output,sid='space-live',fetchImpl=globalThis.fetch,now=()=>Date.now(),artisticReader=null}={}){
  let queue=Promise.resolve(),retryAfter=0;
  const transact=async p=>{
   if(!['status','move','ack'].includes(p?.kind))throw Error('Unknown spatial action');
-  const state=readState(output,sid),rows=spatialTopics(state);if(!rows.length){if(p.kind!=='status')throw Error('No active spatial topic');return {topics:[],roots:[],withheld:0,ready:{},embeddingStatus:'empty'};}
+  const state=readState(output,sid),rows=spatialTopics(state,artisticReader);if(!rows.length){if(p.kind!=='status')throw Error('No active spatial topic');return {topics:[],roots:[],withheld:0,ready:{},embeddingStatus:'empty'};}
   const dir=checkedPath(output,'real',sid),file=path.join(dir,'spatial-layout-v1.json');let saved={schema:'myway-spatial-layout-v1',topics:{}};
   if(fs.existsSync(file)){saved=readJson(file,16*1024*1024);if(saved.schema!=='myway-spatial-layout-v1'||!saved.topics||typeof saved.topics!=='object'||Array.isArray(saved.topics))throw Error('Invalid spatial layout; retained for inspection');}
   const previous=JSON.stringify(saved),next={schema:saved.schema,topics:{}};
@@ -55,7 +56,7 @@ export function createSpatialStore({output,sid='space-live',fetchImpl=globalThis
    else{if(p.artifactId!==r.latestArtifactId||p.artifactHash!==r.latestArtifactHash)throw Error('A newer chapter is available');t.seen=r.latestArtifactHash;}
   }
   // Re-read after asynchronous work. A new artifact or reset invalidates the snapshot.
-  const currentState=awaitedEmbedding?readState(output,sid):state,current=spatialTopics(currentState);if(!same(rows.map(r=>[r.identity,r.latestArtifactHash]),current.map(r=>[r.identity,r.latestArtifactHash])))throw Error('Learning Space changed; refresh spatial state');
+  const currentState=awaitedEmbedding?readState(output,sid):state,current=spatialTopics(currentState,artisticReader);if(!same(rows.map(r=>[r.identity,r.latestArtifactHash]),current.map(r=>[r.identity,r.latestArtifactHash])))throw Error('Learning Space changed; refresh spatial state');
   const ready={};for(const r of rows){const t=next.topics[r.id];if(viewed(currentState,r))t.seen=r.latestArtifactHash;if(t.seen!==r.latestArtifactHash)ready[r.activeExperienceId]=r.latestArtifactId;}
   if(JSON.stringify(next)!==previous){if(fs.existsSync(file)&&fs.lstatSync(file).isSymbolicLink())throw Error('Spatial sidecar symlink refused');const tmp=path.join(dir,'.spatial-'+randomUUID()+'.tmp');try{fs.writeFileSync(tmp,JSON.stringify(next,null,2)+'\n',{flag:'wx'});fs.renameSync(tmp,file);}finally{fs.rmSync(tmp,{force:true});}}
   return {topics:rows.map(r=>({...toTopic(r),identity:r.identity,latestArtifactId:r.latestArtifactId,latestArtifactHash:r.latestArtifactHash,manual:next.topics[r.id].manual})),...spatialRoots(currentState,rows),ready,embeddingStatus:rows.every(r=>next.topics[r.id].embedding)?'ready':'partial'};
