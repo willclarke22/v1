@@ -1,0 +1,22 @@
+// Reviewed recipes only. Historical source candidates are never executable by discovery.
+import fs from 'node:fs';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {watercolor} from './watercolor-benchmark.mjs';
+import {engine} from './cinematic-library.mjs';
+import {mediumRecipe} from './production-mediums.mjs';
+export const digest=x=>createHash('sha256').update(x).digest('hex');
+export const sampleTimes=Object.freeze(Array.from({length:13},(_,i)=>i*.2));
+const stage='<canvas id="stage" width="960" height="540" style="display:block;width:100%;height:100vh"></canvas>';
+const pictogramFilm=`const c=document.getElementById('stage').getContext('2d');
+window.render=t=>{c.fillStyle='#142b39';c.fillRect(0,0,960,540);G.ring(c,480,270,70,8,'#79dccb');G.disc(c,100+t*200,270,60,'#ffcf75');};`;
+const recipes=new Map([
+ ['watercolor',{description:'Executable MyWay starter with original brush and plant engines. Existing Watercolor Film Agent benchmark; unchanged.',duration:2.5,demonstrated:true,build:()=>{const b=watercolor();return {files:b.starter,order:b.order,provenance:b.provenance};}}],
+ ['pictogram-motion',{description:'Original reviewed Pictogram drawing engine with a minimal MyWay-authored motion starter. Not a film or historical demo reconstruction.',duration:2.5,demonstrated:false,build:lib=>{const p='styles/pictogram-motion/demo/engine.js',e=engine(lib,p);return {files:{'pictogram.html':stage,'pictogram-engine.js':e.source,'original-film.js':pictogramFilm},order:['pictogram.html','pictogram-engine.js','original-film.js'],provenance:{commit:lib.commit,files:[{path:p,sha256:e.sha256}],reference:'Original engine; MyWay-authored calibration scene. No historical soundtrack or assets.'}};}}]
+]);
+export function environment(slug,lib){const recipe=recipes.get(slug)??mediumRecipe(slug,lib);if(!recipe)return null;const b=recipe.build(lib);if(b.order.length!==Object.keys(b.files).length||new Set(b.order).size!==b.order.length||b.order.some(n=>!/^[a-z0-9-]+\.(?:js|html)$/.test(n)||!Object.hasOwn(b.files,n)||typeof b.files[n]!=='string'))throw Error('Invalid reviewed recipe');const identity=digest(JSON.stringify({slug,commit:lib.commit,duration:recipe.duration,files:b.order.map(n=>[n,digest(b.files[n])])}));return {...b,identity,description:recipe.description,duration:recipe.duration,demonstrated:recipe.demonstrated};}
+export function sourceFor(b){return b.order.map(n=>n.endsWith('.html')?b.files[n]:'<script>'+b.files[n]+'</script>').join('\n');}
+export function validRender(r){return r?.passed===true&&Array.isArray(r.times)&&r.times.length===sampleTimes.length&&r.times.every((x,i)=>x===sampleTimes[i])&&Number.isFinite(r.reverse_delta)&&r.reverse_delta>=0&&r.reverse_delta<3&&Array.isArray(r.adjacent_deltas)&&r.adjacent_deltas.length===sampleTimes.length-1&&r.adjacent_deltas.every(x=>Number.isFinite(x)&&x>=0)&&r.adjacent_deltas.some(x=>x>.2)&&Array.isArray(r.network_attempts)&&r.network_attempts.length===0;}
+export function readLocal(dir,name,max=8*1024*1024){if(!dir)return null;try{const d=path.resolve(dir),p=path.join(d,name);if(path.dirname(p)!==d||fs.realpathSync(d)!==d||fs.realpathSync(p)!==p)return null;const st=fs.lstatSync(p);if(!st.isFile()||st.isSymbolicLink()||st.size>max)return null;return fs.readFileSync(p);}catch{return null;}}
+export function receiptFor(dir,slug,b){if(!b)return null;try{const raw=readLocal(dir,slug+'-qualification.json',512*1024);if(!raw)return null;const r=JSON.parse(raw);if(r.schema!=='myway-production-qualification-v1'||r.slug!==slug||r.identity!==b.identity||!validRender(r.render)||typeof r.renderer_identity!=='string'||!r.renderer_identity||!Number.isFinite(Date.parse(r.created_at))||!/^[a-f0-9]{64}$/.test(r.sheet_sha256))return null;const img=readLocal(dir,slug+'-'+r.sheet_sha256+'.jpg',700000);if(!img||img[0]!==255||img[1]!==216||digest(img)!==r.sheet_sha256)return null;return {created_at:r.created_at,renderer_identity:r.renderer_identity,render:r.render,sheet_sha256:r.sheet_sha256};}catch{return null;}}
+export function environmentInfo(s,lib,dir){const b=environment(s.slug,lib),receipt=receiptFor(dir,s.slug,b);return {engine_paths:s.status==='review'&&b?b.provenance.files.map(f=>f.path):s.engine_paths,status:b?.demonstrated?'demonstrated':receipt?'qualified':b&&s.status==='review'?'prepared':s.status,starter:b?{files:b.order,description:b.description,identity:b.identity,provenance:b.provenance,state:b.demonstrated?'Demonstrated':receipt?'Locally qualified':'Prepared · render pending'}:null,qualification:receipt};}
