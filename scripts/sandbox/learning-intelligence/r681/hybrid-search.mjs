@@ -1,9 +1,11 @@
+import {measureEmbeddingIndex} from './turn-performance.mjs';
 import {indexTexts} from '../s62bfix1r3-retrieval.mjs';
 import {cosine} from '../s62b-retrieval.mjs';
 import {memoryText} from './memory-store.mjs';
 const words=s=>new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(x=>x.length>1)??[]);
 const order=(a,b)=>b.score-a.score||a.id.localeCompare(b.id);
-export async function indexed(state,texts,embedFn){
+export function indexed(state,texts,embedFn){return measureEmbeddingIndex(()=>indexImpl(state,texts,embedFn));}
+async function indexImpl(state,texts,embedFn){
  const items=[...new Set(texts.map(x=>String(x).slice(0,3000)))],stats={requested:0,cache_hits:0,embedded_now:0};let last;
  for(let i=0;i<items.length;i+=64){last=await indexTexts(state,items.slice(i,i+64),{embedFn});for(const k of Object.keys(stats))stats[k]+=last.stats[k];}
  if(!last)throw Error('No retrieval query');

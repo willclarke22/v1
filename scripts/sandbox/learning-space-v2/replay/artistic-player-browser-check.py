@@ -50,7 +50,7 @@ with sync_playwright() as pw:
                 with urllib.request.urlopen(base+path,timeout=20) as response:return response.read().decode('utf-8')
             selection=json.loads(read(prefix+'/artistic-selection'));assert selection['id']==chapter
             data=json.loads(read(prefix+'/artistic/'+chapter+'/play'));frame=read(data['frame']);html=read(prefix+'/player?warm=1');css=read('/artistic-player.css');source=read('/experience-player.js')
-            source=source.replace("import {createInteractiveClock,acceptFrameMessage} from '/interactive-lab-runtime.mjs';",read('/interactive-lab-runtime.mjs')).replace("import {experienceCues,validateExperienceAction,validateExperienceSnapshot} from '/experience-contract.mjs';",read('/experience-contract.mjs')).replace('export const ','const ').replace('export function ','function ')
+            source=source.replace("import {createPendingEvidenceOutbox} from '/pending-evidence-outbox.mjs';",read('/pending-evidence-outbox.mjs')).replace("import {createInteractiveClock,acceptFrameMessage} from '/interactive-lab-runtime.mjs';",read('/interactive-lab-runtime.mjs')).replace("import {experienceCues,validateExperienceAction,validateExperienceSnapshot} from '/experience-contract.mjs';",read('/experience-contract.mjs')).replace('export const ','const ').replace('export function ','function ')
             # Test-only transport seam. Retain the real player, frame code, clocks and input handling.
             start=source.index('const learning=');end=source.index('const parentOrigins=',start)
             source=source[:start]+"const learning=[null,"+json.dumps(prefix.split('/')[-1])+",null],params=new URLSearchParams('warm=1'),warm=true;\n"+source[end:]

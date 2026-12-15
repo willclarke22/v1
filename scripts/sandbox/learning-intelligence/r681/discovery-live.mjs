@@ -1,3 +1,4 @@
+import {discoveryMeasurements} from './turn-performance.mjs';
 // A2 has its own operation journal and billing receipts. The teaching state is
 // changed only by the engine's serialized, synchronous idle reconciliation.
 import fs from 'node:fs';
@@ -20,7 +21,7 @@ export function discoveryOperations(directory){
  for(const o of read(path.join(directory,'discovery-inbox.json'),[])){if(!operations.has(o.id)||o.status==='pending'||!operations.get(o.id).reconciliation)operations.set(o.id,o);}
  return [...operations.values()].sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
 }
-export function discoveryAccounting(directory){const costs=discoveryOperations(directory).flatMap(o=>o.accounting??[]);return {spent_usd:costs.reduce((n,o)=>n+(Number.isFinite(o.estimated_usd)?o.estimated_usd:0),0),unknown_costs:costs.filter(o=>o.estimated_usd===null).length};}
+export function discoveryAccounting(directory,requestId){const operations=discoveryOperations(directory),costs=operations.flatMap(o=>o.accounting??[]);return {spent_usd:costs.reduce((n,o)=>n+(Number.isFinite(o.estimated_usd)?o.estimated_usd:0),0),unknown_costs:costs.filter(o=>o.estimated_usd===null).length,...(requestId?{activity:discoveryMeasurements(operations,requestId)}:{})};}
 const trim=(s,n)=>typeof s==='string'?s.slice(0,n):null;
 const arr=x=>Array.isArray(x)?x:[];
 const object=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{};

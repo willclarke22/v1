@@ -1,3 +1,6 @@
+import {productionMeasurements} from './turn-performance.mjs';
+import {performance} from 'node:perf_hooks';
+import {artisticVoiceAllowed,cinematicCapabilities} from '../../../../lib/myway-runtime/generation-capabilities.mjs';
 // R698b.2: the live learning engine owns a separate artistic store. It does not
 // drive Creative Studio's HTTP interface or create a second B implementation.
 import fs from 'node:fs';
@@ -5,7 +8,6 @@ import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {createArtisticProductionService,OBJECTIVE} from '../../creative-studio/artistic-production-service.mjs';
 import {assertDirectoryChain} from '../../../../lib/myway-runtime/paths.mjs';
-import {LIVE_MODELS,LIVE_SETTINGS} from '../../../../lib/myway-runtime/config.mjs';
 export const ARTISTIC_CREATOR_REVISION='R698b.2';
 export const ARTISTIC_STORE='artistic-production-v1';
 const markerName='artistic-inflight.json', ledgerName='accounting.json';
@@ -14,7 +16,7 @@ const validProject=id=>typeof id==='string'&&/^film-[a-f0-9]{32}$/.test(id);
 function read(file){const st=fs.lstatSync(file);if(!st.isFile()||st.isSymbolicLink())throw Error('Invalid artistic operation record');return JSON.parse(fs.readFileSync(file,'utf8'));}
 function write(file,value,{initial=false}={}){const data=JSON.stringify(value,null,2);if(initial){fs.writeFileSync(file,data,{flag:'wx',mode:0o600});return;}const tmp=file+'.'+randomUUID()+'.tmp';fs.writeFileSync(tmp,data,{flag:'wx',mode:0o600});fs.renameSync(tmp,file);}
 export function artisticBillingLock(directory){return fs.existsSync(path.join(directory,markerName))||fs.existsSync(path.join(directory,ARTISTIC_STORE,'billing-lock.json'))?'Artistic production accounting unresolved; inspect retained project and billing before another paid operation.':null;}
-export function validateArtisticQualification(p){if(!p||p.confirm!==true||p.budget_usd!==2||!['local','captions'].includes(p.voice)||p.target!==60)throw Error('Qualification requires explicit confirmation, $2 B budget, 60-second target and local or captions voice');return {budget_usd:2,target:60,voice:p.voice};}
+export function validateArtisticQualification(p){if(!p||p.confirm!==true||p.budget_usd!==2||!artisticVoiceAllowed(p.voice)||p.target!==60)throw Error('Qualification requires explicit confirmation, $2 B budget, 60-second target and a supported local, Kokoro or captions voice');return {budget_usd:2,target:60,voice:p.voice};}
 // Import only exact, settled project rows, once. A journal survives an interruption
 // between project reservation, provider work, session accounting and turn commit.
 // This is gross estimate accounting, not invoice reconciliation.
@@ -30,11 +32,11 @@ export function createLiveArtisticCreator({root,directory,serviceFactory=createA
  assertDirectoryChain(root===directory?root:path.parse(directory).root,directory); // no linked runtime ancestors
  const store=path.join(directory,ARTISTIC_STORE);assertDirectoryChain(directory,store);
  const common=path.join(root,'.myway-patch-backups');
- const service=serviceFactory({root,store,checkout:path.join(common,'lemo-opuscar-research'),pinFile:path.join(common,'cinematic-style-lab-v1','checkout-commit.txt'),motionRoot:path.join(common,'creative-studio-tools'),model:LIVE_MODELS.B_CREATE,effort:LIVE_SETTINGS.creator_effort,...serviceOptions});
+ const service=serviceFactory({root,store,checkout:path.join(common,'lemo-opuscar-research'),pinFile:path.join(common,'cinematic-style-lab-v1','checkout-commit.txt'),motionRoot:path.join(common,'creative-studio-tools'),model:cinematicCapabilities.model,effort:cinematicCapabilities.effort,...serviceOptions});
  const markerFile=path.join(directory,markerName);
- function preflight(){if(artisticBillingLock(directory)||service.locked()||service.busy())throw Error('Artistic production unavailable or billing unresolved');const s=service.status();if(!s.available||s.model!==LIVE_MODELS.B_CREATE||s.effort!==LIVE_SETTINGS.creator_effort)throw Error('Qualified Sol artistic toolkit required: '+(s.reason??'unavailable'));if(!service.catalog().some(x=>x.state!=='unavailable'))throw Error('No qualified artistic environments');}
+ async function preflight(voice){if(artisticBillingLock(directory)||service.locked()||service.busy())throw Error('Artistic production unavailable or billing unresolved');const s=service.status();if(!s.available||s.model!==cinematicCapabilities.model||s.effort!==cinematicCapabilities.effort)throw Error('Qualified Sol artistic toolkit required: '+(s.reason??'unavailable'));if(!service.catalog().some(x=>x.state!=='unavailable'))throw Error('No qualified artistic environments');await service.preflightVoice?.(voice);}
  async function create(context,qualification,{onProgress=()=>{},onAccount=()=>{}}={}){
-  const q=validateArtisticQualification({...qualification,confirm:true});preflight();
+  const q=validateArtisticQualification({...qualification,confirm:true});await preflight(q.voice);
   if(context?.schema!=='myway-artistic-learner-context-v1'||!/^t\d+$/.test(context.turn_id??'')||typeof context.topic_id!=='string'||typeof context.learner_message!=='string'||!context.learner_message.trim()||Buffer.byteLength(JSON.stringify(context,null,2))>48000)throw Error('Invalid or oversized learner context; no B calls started');
   const journal={schema:'myway-artistic-accounting-journal-v1',turn_id:context.turn_id,topic_id:context.topic_id,context_sha256:hash(context),budget_usd:q.budget_usd,stage:'starting',project_id:null,at:new Date().toISOString()};
   write(markerFile,journal,{initial:true});
@@ -48,14 +50,14 @@ export function createLiveArtisticCreator({root,directory,serviceFactory=createA
    report();timer=setInterval(report,1000);timer.unref?.();
    const settled=await service.waitForSettlement(id);report();
    const account=service.getAccounting(id),rows=account.ledger;
-   if(!Array.isArray(rows)||rows.some((row,i)=>row.step!==i+1||!(row.estimated_usd===null||Number.isFinite(row.estimated_usd)&&row.estimated_usd>=0))||account.project_id!==id||account.model!==LIVE_MODELS.B_CREATE||account.budget_usd!==q.budget_usd||!Number.isSafeInteger(settled.calls)||rows.length>settled.calls||Math.abs(rows.reduce((n,e)=>n+(e.estimated_usd??0),0)-account.known_usd)>1e-9)throw Error('Artistic project accounting integrity mismatch');
+   if(!Array.isArray(rows)||rows.some((row,i)=>row.step!==i+1||!(row.estimated_usd===null||Number.isFinite(row.estimated_usd)&&row.estimated_usd>=0))||account.project_id!==id||account.model!==cinematicCapabilities.model||account.budget_usd!==q.budget_usd||!Number.isSafeInteger(settled.calls)||rows.length>settled.calls||Math.abs(rows.reduce((n,e)=>n+(e.estimated_usd??0),0)-account.known_usd)>1e-9)throw Error('Artistic project accounting integrity mismatch');
    const imported=importLedger(directory,id,context.turn_id,rows);onAccount(imported);
    const uncertain=account.billing_unknown||account.pending_call!==null||rows.length!==settled.calls||rows.some(row=>row.estimated_usd===null)||account.known_usd>q.budget_usd+1e-9||service.locked();
    const accounting={calls:rows.length,known_usd:account.known_usd,budget_usd:q.budget_usd,billing_unknown:!!uncertain};
-   const result={schema:'myway-artistic-production-result-v1',project_id:id,turn_id:context.turn_id,topic_id:context.topic_id,learner_context_sha256:journal.context_sha256,status:'failed',created_at:settled.created_at??journal.at,accounting,eligible_for_learner_evidence:false};
+   const result={performance:productionMeasurements(settled,null),schema:'myway-artistic-production-result-v1',project_id:id,turn_id:context.turn_id,topic_id:context.topic_id,learner_context_sha256:journal.context_sha256,status:'failed',created_at:settled.created_at??journal.at,accounting,eligible_for_learner_evidence:false};
    if(uncertain){journal.stage='billing_unknown';journal.accounting_imported=true;journal.accounting_sha256=hash(imported);journal.pending_call=account.pending_call;write(markerFile,journal);return {...result,error:'Artistic provider billing unresolved; no retry. Retained project and accounted rows.'};}
    if(settled.status==='ready'){
-    const manifest=service.getQualifiedArtifact(id);
+    const qualificationStart=performance.now();const manifest=service.getQualifiedArtifact(id);result.performance=productionMeasurements(settled,performance.now()-qualificationStart);
     if(manifest.schema!=='myway-artistic-experience-v1'||manifest.project_id!==id||manifest.learning_turn_id!==context.turn_id||manifest.learning_topic_id!==context.topic_id||manifest.learner_context_sha256!==journal.context_sha256||manifest.eligible_for_learner_evidence!==false||manifest.accounting.known_usd!==account.known_usd)throw Error('Qualified artistic artifact does not match learning turn');
     result.status='ready';result.manifest=manifest;
    }else result.error=settled.error??settled.phase??'Production stopped; draft retained';
@@ -83,5 +85,5 @@ export function createLiveArtisticCreator({root,directory,serviceFactory=createA
   if(kind==='export')return service.exportZip(saved.project_id);
   throw Error('Unknown artistic delivery resource');
  }
- return {preflight,create,review,readQualified,exportZip:id=>{if(!validProject(id))throw Error('Invalid project ID');return service.exportZip(id);}};
+ return {preflight,preflightNarrator:voice=>service.preflightVoice?.(voice),create,review,readQualified,exportZip:id=>{if(!validProject(id))throw Error('Invalid project ID');return service.exportZip(id);}};
 }

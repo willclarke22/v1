@@ -89,7 +89,7 @@ export function createReplayServer({dir=folder,port=LOCAL_PORTS.replay,registry=
     if(isArtistic(chapter)){try{live.readArtistic(entry,chapter,'manifest');return send(200,'text/html; charset=utf-8',privateFile(here,'artistic-player.html'),{'Content-Security-Policy':policy});}catch{return send(404,'text/plain','Qualified artistic chapter unavailable');}}
     return send(200,'text/html; charset=utf-8',privateFile(here,'player.html'),{'Content-Security-Policy':policy});}
    if(p==='/artistic-player.css')return send(200,'text/css; charset=utf-8',privateFile(here,'artistic-player.css'));
-   if(['/experience-player.js','/interactive-lab-runtime.mjs','/experience-contract.mjs'].includes(p))return send(200,'text/javascript; charset=utf-8',privateFile(path.resolve(here,'../../creative-studio'),p.slice(1)));
+   if(['/experience-player.js','/pending-evidence-outbox.mjs','/interactive-lab-runtime.mjs','/experience-contract.mjs'].includes(p))return send(200,'text/javascript; charset=utf-8',privateFile(path.resolve(here,'../../creative-studio'),p.slice(1)));
    if(p.startsWith('/artistic/')){
     if(!match||!entry?.live||!live?.readArtistic)return send(404,'text/plain','Unknown artistic experience');
     const m=/^\/artistic\/(film-[a-f0-9]{32})\/(play|frame|audio|export)$/.exec(p),chapter=m&&entry.chapters.find(c=>c.id===m[1]&&isArtistic(c));if(!chapter)return send(404,'text/plain','Unknown artistic chapter');

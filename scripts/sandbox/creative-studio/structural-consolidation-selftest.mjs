@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';import {createHash} from 'node:crypto';import * as contract from './artistic-production-contract.mjs';import * as policy from './artistic-model-policy.mjs';import * as facade from './artistic-production-service.mjs';import {INTERACTIVE_PROMPT_REVISION} from './experience-contract.mjs';import {EFFICIENCY_REVISION} from './experience-efficiency.mjs';import {cinematicCapabilities,cinematicSettings,artisticVoiceAllowed,kokoroVoices} from '../../../lib/myway-runtime/generation-capabilities.mjs';import {singleFlightPoll} from '../../../ui/learning-space-v2/single-flight-poll.mjs';
+const matrix=[];
+for(const style_mode of ['free','informed','foundation','watercolor','production'])for(const voice of ['local','captions','kokoro:af_heart','kokoro:am_michael'])for(const interactive of [false,true])for(const prompt_revision of [null,INTERACTIVE_PROMPT_REVISION])for(const efficiency_revision of [null,EFFICIENCY_REVISION]){
+ const m={style_mode,voice,interactive,prompt_revision,efficiency_revision,objective:'An original visual experience.',target:60};
+ matrix.push([m,contract.system(m),contract.toolsFor(m,style_mode==='production',style_mode==='foundation'||style_mode==='watercolor')]);
+}
+const choices=[];for(const model of ['gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna'])for(const effort of ['high','medium','low','none'])choices.push([model,effort,policy.comparisonOptions(model,effort)]);
+const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const observed={promptAndTools:hash(matrix),reference:hash(contract.toolReference()),comparison:hash(choices),objective:hash(contract.OBJECTIVE)};
+// Fingerprints taken from the R698e.4 source before extraction; 160 prompt/tool combinations.
+assert.deepEqual(observed,{"promptAndTools":"cd1bf3fb702d54ab398856913cdc2d8beed570f51931c18be2266aff97b48c41","reference":"55d5fecc15975046aafba91c5aedb9b3245c7c1b510847bf4c9c5ea73ef5cfbf","comparison":"23c090f36ada9fcf9cf068a853188e10ea55d4e2cedc5ab76a0692f4a7bf6ca7","objective":"742e800f3b029dffb1fefc6df11fda2099963f94fac89e3c9c61687b3b2ed076"});
+for(const n of ['system','TOOLS','OBJECTIVE'])assert.equal(facade[n],contract[n]);
+for(const n of ['comparisonEffort','comparisonOptions','selectComparisonModel','MODEL_COMPARISON_REVISION'])assert.equal(facade[n],policy[n]);
+assert.equal(cinematicCapabilities.model,'gpt-6.2-sol');assert.equal(cinematicCapabilities.effort,'high');assert.equal(cinematicCapabilities.automatic,false);
+for(const v of ['local','captions',...kokoroVoices.map(v=>'kokoro:'+v)]){assert(artisticVoiceAllowed(v));assert.deepEqual(cinematicSettings({},v,true),{voice:v,adaptive_auto:false});}
+assert.throws(()=>cinematicSettings({},'realtime-mini',true));assert.throws(()=>cinematicSettings({},'kokoro:af_heart',false));assert.throws(()=>cinematicSettings({models:{B_CREATE:'gpt-6-luna'}},'local',true));assert.throws(()=>cinematicSettings({creator_effort:'medium'},'local',true));
+let count=0,release,committed=0;const poll=singleFlightPoll(async current=>{count++;await new Promise(r=>release=r);if(current())committed++;});const first=poll.run();assert.equal(await poll.run(),false);assert.equal(count,1);release();assert.equal(await first,true);assert.equal(committed,1);const second=poll.run();assert.equal(await poll.run(),false);poll.stop();release();await second;assert.equal(committed,1);assert.equal(await poll.run(),false);let attempt=0;const retry=singleFlightPoll(async()=>{if(++attempt===1)throw Error('fixture failure');});await assert.rejects(retry.run());assert.equal(await retry.run(),true);retry.stop();
+console.log('PASS R698e.5: 160 exact baseline prompt/tool combinations, reference and model-policy fingerprints, public export parity, cinematic settings, single-flight and late-response refusal. No paid calls.');
+// Exercise the real extracted client operation, with injected transport/storage and no browser or provider.
+const {awaitLearningOperation}=await import('../../../ui/learning-space-v2/learning-operation.mjs');
+const body={request_id:'test-receipt',text:'A learner question'},calls=[],saved=[],catalogs=[];let forgotten=0;
+const options={call:async(route,p)=>{calls.push([route,p]);if(route==='turn')throw Error('lost acknowledgement');return {operation:{status:'complete',result:{delivered:true}},experiences:['new']};},loadCatalog:async()=>({experiences:['new']}),onCatalog:x=>catalogs.push(x),remember:x=>saved.push(x),forget:()=>forgotten++,wait:async ms=>assert.equal(ms,1200)};
+assert.deepEqual(await awaitLearningOperation('turn',body,options),{delivered:true,experiences:['new']});assert.deepEqual(calls,[['turn',{...body,detached:true}],['operation-status',{request_id:body.request_id}]]);assert.deepEqual(saved,[body.request_id]);assert.equal(forgotten,1);assert.deepEqual(catalogs,[['new']]);
+let submissions=0,polls=0;forgotten=0;
+await assert.rejects(awaitLearningOperation('turn',body,{...options,call:async(route)=>{if(route==='turn'){submissions++;throw Object.assign(Error('definite reject'),{httpStatus:400});}polls++;}}),/definite reject/);assert.equal(submissions,1);assert.equal(polls,0);assert.equal(forgotten,1);
+submissions=0;polls=0;forgotten=0;
+await assert.rejects(awaitLearningOperation('turn',body,{...options,call:async(route)=>{if(route==='turn'){submissions++;throw Error('offline');}polls++;throw Error('offline');}}),/no automatic resubmission/);assert.equal(submissions,1);assert.equal(polls,12);assert.equal(forgotten,0);
+await assert.rejects(awaitLearningOperation('followup',body,{...options,call:async()=>({operation:{status:'uncertain',error:'unknown charge'}})}),/unknown charge/);assert.equal(forgotten,0);
+console.log('PASS detached operation receipt: lost acknowledgement recovered with status-only reads, definite rejection, 12 missing receipts, uncertain outcome retained; never resubmitted.');

@@ -1,0 +1,6 @@
+import fs from 'node:fs';import path from 'node:path';import {randomUUID} from 'node:crypto';
+import {artisticVoiceAllowed} from '../../../lib/myway-runtime/generation-capabilities.mjs';
+export {cinematicCapabilities,cinematicSettings} from '../../../lib/myway-runtime/generation-capabilities.mjs';
+export function narrationPreferences(output){const f=path.join(output,'cinematic-narration-preference.json');function safe(){const d=fs.lstatSync(output);if(!d.isDirectory()||d.isSymbolicLink())throw Error('Invalid narration preference directory');try{const s=fs.lstatSync(f);if(!s.isFile()||s.isSymbolicLink()||s.size>4096)throw Error('Invalid narration preference file');return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
+ return {load(fallback){if(!safe())return fallback;const row=JSON.parse(fs.readFileSync(f,'utf8'));if(row.schema!=='myway-cinematic-narration-preference-v1'||!artisticVoiceAllowed(row.voice))throw Error('Invalid saved cinematic narrator; inspect preference file');return row.voice;},save(voice){if(!artisticVoiceAllowed(voice))throw Error('Invalid cinematic voice');safe();const t=f+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(t,JSON.stringify({schema:'myway-cinematic-narration-preference-v1',voice},null,2),{flag:'wx',mode:0o600});fs.renameSync(t,f);}finally{try{fs.unlinkSync(t);}catch{}}}};
+}
