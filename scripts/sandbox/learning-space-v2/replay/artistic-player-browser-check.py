@@ -2,7 +2,7 @@
 server responses. Parent is a minimal fixture at the real allowed origin.
 Only fixture HTTP is allowed; no provider or existing learner store is accessed.
 """
-import json, pathlib, shutil, sys, time, urllib.request, urllib.error, urllib.parse
+import json, pathlib, shutil, sys, time, urllib.request, urllib.error, urllib.parse, zipfile, hashlib
 from playwright.sync_api import sync_playwright
 base, prefix, chapter, digest = sys.argv[1:5]
 assert urllib.parse.urlparse(base).hostname == '127.0.0.1'
@@ -28,6 +28,13 @@ with sync_playwright() as pw:
         def route(r):
             u=r.request.url
             if u==parent+'/fixture':r.fulfill(status=200,content_type='text/html',body=markup);return
+            if evidence and u==base+prefix+'/journey-export' and r.request.method=='POST':
+                raw=r.request.post_data;headers={k:v for k,v in r.request.headers.items() if k.lower() in ['origin','sec-fetch-site','content-type','x-myway-artistic-token']}
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(u,data=raw.encode(),headers=headers,method='POST'),timeout=30) as response:
+                        result=response.read();status=response.status
+                except urllib.error.HTTPError as e:result=e.read();status=e.code
+                r.fulfill(status=status,content_type='application/zip' if status==200 else 'application/json',body=result);return
             if evidence and u==base+prefix+'/artistic-evidence' and r.request.method=='POST':
                 raw=r.request.post_data;headers={k:v for k,v in r.request.headers.items() if k.lower() in ['origin','sec-fetch-site','content-type','x-myway-artistic-token']}
                 try:
@@ -112,6 +119,15 @@ with sync_playwright() as pw:
             print('PASS live player captures evidence only after activation, actual drag/snapshot and explicit feedback at held cue; fixture POST acknowledgements.')
         player.locator('#play').click();wait(lambda:player.locator('#mode').inner_text()=='Cinematic playback');assert float(obj.evaluate('e=>parseFloat(e.style.left)'))>30
         player.locator('.diagnostics summary').click()
+        if evidence and not memory:
+            player.locator('#journeyExport').click()
+            with page.expect_download(timeout=30000) as unified:player.locator('#journeyExportConfirm').click()
+            with zipfile.ZipFile(unified.value.path()) as archive:
+                index=json.loads(archive.read('MANIFEST.json'));assert index['schema']=='myway-unified-journey-evidence-v1' and index['selected']['root']==chapter
+                assert index['actual_visit_video']=='not captured';assert all(hashlib.sha256(archive.read(f['path'])).hexdigest()==f['sha256'] for f in index['files'])
+                trace=json.loads(archive.read('runtime/browser-diagnostics.json'))['browser_trace'];assert trace['artifact_sha256']==digest and trace['eligible_for_learner_evidence'] is False
+                assert any(e['type']=='scene_action' for e in trace['events'])
+            print('PASS actual cinematic player one-button ZIP download with consent, saved project and local interaction trace.')
         with page.expect_download() as dl:player.locator('#export').click()
         trace=json.loads(pathlib.Path(dl.value.path()).read_text());assert trace['learner_evidence'] is False and all(not e['eligible_for_learner_evidence'] for e in trace['events']);assert trace['manifest']['id']==chapter and trace['manifest']['artifact_sha256']==digest;assert any(e.get('snapshot') for e in trace['events']);player.locator('#reset').click();wait(lambda:float(obj.evaluate('e=>parseFloat(e.style.left)'))==20)
         assert not blocked and not errors,(blocked,errors,seen)
