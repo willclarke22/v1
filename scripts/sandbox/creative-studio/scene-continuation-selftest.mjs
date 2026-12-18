@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {sha} from './film-agent-render.mjs';
+import {sceneRequest,verifySceneParent,readSceneSource,planSceneFork,sceneDecision,verifySceneDecision,lineage} from './scene-continuation.mjs';
+const src={'stage.html':'<div id="world"></div>','engine.js':'const engine = 1;','original-film.js':'window.renderExperience = c => {};','world.js':'const shapes = [1,2,3];'};
+const files=Object.keys(src).map(name=>({name,sha256:sha(Buffer.from(src[name]))}));
+const parent={schema:'myway-artistic-experience-v1',runtime:'interactive-cinematic-v1',project_id:'film-'+'1'.repeat(32),learning_turn_id:'t0001',learning_topic_id:'topic-1',artifact_sha256:'2'.repeat(64),artistic_environment:{slug:'fixture',identity:'fixture-v1',engine_files:['engine.js']},timeline:{title:'Parent',duration:35,files:Object.keys(src),narration:[]},source_files:files};
+const context={turn_id:'t0002',topic_id:'topic-1'},req=sceneRequest(parent,context),read=n=>src[n],packageInfo={slug:'fixture',engineNames:['engine.js'],b:{identity:'fixture-v1',order:['stage.html','engine.js','original-film.js'],files:{'stage.html':'<div>starter</div>','engine.js':src['engine.js'],'original-film.js':'starter'}}};
+assert.deepEqual(verifySceneParent(req,parent,context),req);
+assert.throws(()=>sceneRequest(parent,{...context,topic_id:'topic-2'}),/same topic/);
+assert.throws(()=>sceneRequest(parent,{...context,turn_id:'t0001'}),/earlier/);
+assert.throws(()=>verifySceneParent(req,{...parent,artifact_sha256:'3'.repeat(64)},context),/identity/);
+assert.throws(()=>verifySceneParent(req,{...parent,timeline:{...parent.timeline,title:'changed'}},context),/identity/);
+assert.throws(()=>sceneRequest({...parent,source_files:[...files,{name:'../other.js',sha256:'2'.repeat(64)}]},context),/inventory/);
+assert.equal(readSceneSource(req,'original-film.js',0,read).text,src['original-film.js']);
+for(const name of ['../other.js','engine.js','unknown.js'])assert.throws(()=>readSceneSource(req,name,0,read));
+assert.throws(()=>readSceneSource(req,'original-film.js',-1,read));
+assert.throws(()=>readSceneSource(req,'original-film.js',0,()=> 'tampered'));
+assert.deepEqual(planSceneFork(req,parent,packageInfo,read).map(({name,code})=>[name,code]),[['stage.html',src['stage.html']],['original-film.js',src['original-film.js']],['world.js',src['world.js']]]);
+assert.throws(()=>planSceneFork(req,parent,{...packageInfo,b:{...packageInfo.b,identity:'fixture-v2'}},read),/identity/);
+assert.throws(()=>planSceneFork(req,parent,{...packageInfo,b:{...packageInfo.b,files:{...packageInfo.b.files,'engine.js':'changed'}}},read),/engine hash/);
+assert.throws(()=>planSceneFork(req,parent,packageInfo,n=>n==='world.js'?'tampered':src[n]),/invalid/);
+for(const kind of ['extend','revise','new']){
+ const d=sceneDecision(req,kind,'Learner request','Adaptation');assert.deepEqual(verifySceneDecision(req,d),d);assert.equal(d.live_state_transferred,false);
+ assert.throws(()=>verifySceneDecision(req,{...d,parent_project_id:'film-'+'3'.repeat(32)}));
+ const modified=files.filter(f=>f.name!=='world.js').map(f=>f.name==='original-film.js'?{...f,sha256:'3'.repeat(64)}:f);
+ const l=lineage(req,d,modified);
+ if(kind==='new')assert.deepEqual(l.inherited_files,[]);
+ else assert.deepEqual(l.inherited_files.map(f=>f.status),['unchanged','modified','not_used']);
+}
+assert.throws(()=>sceneDecision(req,'reuse','reason','adaptation'));
+console.log('PASS scene continuation contract: earlier same-topic qualified manifest, pinned source and engine hashes, traversal/engine/tampered-source refusal, exact copies and new/revise/extend decisions, final lineage statuses, no live-state transfer. Paid model calls: 0.');

@@ -14,8 +14,8 @@ export function fitArtisticContext(input,{limit=ARTISTIC_CONTEXT_LIMIT}={}){
  let ceiling=limit-4096;
  const fits=()=>contextBytes(out)<=ceiling;
  // Protect actual request, attribution, clarification, cue, feedback and uncertainty before optional history.
- for(const key of ['schema','turn_id','topic_id','topic_title','source_context_sha256','learner_message','clarification','not_learner_evidence','previous_artistic_experience'])if(Object.hasOwn(input,key))out[key]=structuredClone(input[key]);
- if(input.artistic_continuity){out.artistic_continuity={};for(const k of ['schema','trigger','marked_cue','feedback','prior_title','environment','continuity_guidance'])if(Object.hasOwn(input.artistic_continuity,k))out.artistic_continuity[k]=structuredClone(input.artistic_continuity[k]);}
+ for(const key of ['schema','turn_id','topic_id','topic_title','source_context_sha256','learner_message','clarification','not_learner_evidence','previous_artistic_experience','artistic_continuity_unavailable'])if(Object.hasOwn(input,key))out[key]=structuredClone(input[key]);
+ if(input.artistic_continuity){out.artistic_continuity={};for(const k of ['schema','trigger','marked_cue','feedback','prior_title','environment','continuity_guidance','prior_artifact'])if(Object.hasOwn(input.artistic_continuity,k))out.artistic_continuity[k]=structuredClone(input.artistic_continuity[k]);}
  if(input.current_observation){const c=input.current_observation;out.current_observation={};for(const k of ['id','topic_id','kind','text','not_human_ground_truth'])if(Object.hasOwn(c,k))out.current_observation[k]=structuredClone(c[k]);}
  if(input.assessment_interpretation)out.assessment_interpretation={uncertainty:input.assessment_interpretation.uncertainty};
  if(contextBytes(out)>limit-512)throw Error('Essential learner request and provenance exceed artistic context budget');ceiling=Math.max(ceiling,contextBytes(out));
@@ -30,10 +30,13 @@ export function fitArtisticContext(input,{limit=ARTISTIC_CONTEXT_LIMIT}={}){
  // Keep evidence conditions early, then the brief and interpretation. IDs are never fabricated.
  if(input.current_observation){const previous=ceiling;ceiling=Math.min(ceiling,contextBytes(out)+4000);for(const [k,v] of Object.entries(input.current_observation))if(!Object.hasOwn(out.current_observation,k))section(out.current_observation,k,v,'current_observation.'+k);ceiling=previous;}
  section(out,'allowed_evidence_ids',input.allowed_evidence_ids);
+ // Prefer actual earlier human questions over an inferred narrative or optional creator history.
+ if(input.journey_context){const previous=ceiling;ceiling=Math.min(ceiling,contextBytes(out)+Math.max(3500,Math.floor((ceiling-contextBytes(out))*.28)));out.journey_context={};for(const k of ['original_request','latest_prior_request','original_request_id','latest_prior_request_id','earlier_requests_may_no_longer_represent_intent','interpretation_is_not_evidence','previous_intention'])add(out.journey_context,k,input.journey_context[k],'journey_context.'+k);if(!Object.keys(out.journey_context).length)delete out.journey_context;ceiling=previous;}
  {const previous=ceiling;ceiling=Math.min(ceiling,contextBytes(out)+Math.max(7000,Math.floor((ceiling-contextBytes(out))*.68)));section(out,'learner_brief',input.learner_brief);ceiling=previous;}
+ section(out,'cited_observations',input.cited_observations);section(out,'history',input.history);
  if(input.assessment_interpretation)for(const [k,v] of Object.entries(input.assessment_interpretation))if(k!=='uncertainty')section(out.assessment_interpretation,k,v,'assessment_interpretation.'+k);
- if(input.artistic_continuity){for(const k of ['recent_reports','environment_identity','prior_source_inventory','prior_authored_source'])section(out.artistic_continuity,k,input.artistic_continuity[k],'artistic_continuity.'+k);}
- for(const k of ['cited_observations','history','journey_context','attempt_context','previous_experience'])section(out,k,input[k]);
+ if(input.artistic_continuity){for(const k of ['recent_reports','environment_identity','prior_source_inventory','prior_timeline','prior_authored_source'])section(out.artistic_continuity,k,input.artistic_continuity[k],'artistic_continuity.'+k);}
+ for(const k of ['attempt_context','previous_experience'])section(out,k,input[k]);
  audit.omitted_count=omittedCount;
  // If audit growth consumed the remaining room, retain count and original hash, not oversized receipts.
  while(contextBytes(out)>limit&&removed.length)removed.pop();

@@ -10,6 +10,8 @@ parent = 'http://127.0.0.1:3001'
 memory = '--in-memory' in sys.argv
 evidence = '--evidence' in sys.argv
 handoff = '--handoff' in sys.argv
+cue_end = float(sys.argv[sys.argv.index('--cue-end')+1]) if '--cue-end' in sys.argv else 15.0
+assert cue_end > .2
 assert not handoff or evidence
 url = base + prefix + '/player?warm=1'
 markup = ('<!doctype html><link rel="icon" href="data:,"><iframe id="player" allow="autoplay" src="'+url+'" '
@@ -32,9 +34,9 @@ with sync_playwright() as pw:
                 raw=r.request.post_data;headers={k:v for k,v in r.request.headers.items() if k.lower() in ['origin','sec-fetch-site','content-type','x-myway-artistic-token']}
                 try:
                     with urllib.request.urlopen(urllib.request.Request(u,data=raw.encode(),headers=headers,method='POST'),timeout=30) as response:
-                        result=response.read();status=response.status
-                except urllib.error.HTTPError as e:result=e.read();status=e.code
-                r.fulfill(status=status,content_type='application/zip' if status==200 else 'application/json',body=result);return
+                        result=response.read();status=response.status;video_headers={k:response.headers[k] for k in ('x-myway-replay-count','x-myway-replay-eligible') if k in response.headers}
+                except urllib.error.HTTPError as e:result=e.read();status=e.code;video_headers={}
+                r.fulfill(status=status,content_type='application/zip' if status==200 else 'application/json',headers=video_headers,body=result);return
             if evidence and u==base+prefix+'/artistic-evidence' and r.request.method=='POST':
                 raw=r.request.post_data;headers={k:v for k,v in r.request.headers.items() if k.lower() in ['origin','sec-fetch-site','content-type','x-myway-artistic-token']}
                 try:
@@ -97,7 +99,7 @@ with sync_playwright() as pw:
         wait(lambda:float(player.locator('#seek').input_value())>.1)
         page.evaluate('command("myway-replay-deactivate")');wait(lambda:player.locator('#mode').inner_text()=='Paused');assert player.locator('#play').is_disabled();t=float(player.locator('#seek').input_value());page.wait_for_timeout(200);assert abs(float(player.locator('#seek').input_value())-t)<.02
         page.evaluate('command("myway-replay-activate")');player.locator('#play:enabled').wait_for(timeout=5000)
-        player.locator('#seek').evaluate('(e)=>{e.value="14.8";e.dispatchEvent(new Event("input",{bubbles:true}))}')
+        player.locator('#seek').evaluate('(e,t)=>{e.value=String(t);e.dispatchEvent(new Event("input",{bubbles:true}))}',cue_end-.2)
         player.locator('#play').click();wait(lambda:player.locator('#mode').inner_text()=='Exploration');hold=float(player.locator('#seek').input_value());world=float(player.locator('#world').text_content().split()[0]);page.wait_for_timeout(250);assert abs(float(player.locator('#seek').input_value())-hold)<.02 and float(player.locator('#world').text_content().split()[0])>world+.1
         obj=player.frame_locator('#scene').locator('#thing');b=obj.bounding_box();x=b['x']+b['width']/2;y=b['y']+b['height']/2
         page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+b['width'],y,steps=7);page.mouse.up()
@@ -124,10 +126,11 @@ with sync_playwright() as pw:
             with page.expect_download(timeout=30000) as unified:player.locator('#journeyExportConfirm').click()
             with zipfile.ZipFile(unified.value.path()) as archive:
                 index=json.loads(archive.read('MANIFEST.json'));assert index['schema']=='myway-unified-journey-evidence-v1' and index['selected']['root']==chapter
-                assert index['actual_visit_video']=='not captured';assert all(hashlib.sha256(archive.read(f['path'])).hexdigest()==f['sha256'] for f in index['files'])
+                assert index['actual_visit_video']=='not captured' and index['canonical_video']['included']>=1;assert any(f['path'].endswith('.mp4') and f['path'].startswith('media/') for f in index['files']);assert all(hashlib.sha256(archive.read(f['path'])).hexdigest()==f['sha256'] for f in index['files'])
                 trace=json.loads(archive.read('runtime/browser-diagnostics.json'))['browser_trace'];assert trace['artifact_sha256']==digest and trace['eligible_for_learner_evidence'] is False
                 assert any(e['type']=='scene_action' for e in trace['events'])
-            print('PASS actual cinematic player one-button ZIP download with consent, saved project and local interaction trace.')
+            assert 'Downloaded evidence with' in player.locator('#journeyExportStatus').inner_text()
+            print('PASS actual cinematic player one-button ZIP download with consent, saved project, replay entry and local interaction trace.')
         with page.expect_download() as dl:player.locator('#export').click()
         trace=json.loads(pathlib.Path(dl.value.path()).read_text());assert trace['learner_evidence'] is False and all(not e['eligible_for_learner_evidence'] for e in trace['events']);assert trace['manifest']['id']==chapter and trace['manifest']['artifact_sha256']==digest;assert any(e.get('snapshot') for e in trace['events']);player.locator('#reset').click();wait(lambda:float(obj.evaluate('e=>parseFloat(e.style.left)'))==20)
         assert not blocked and not errors,(blocked,errors,seen)

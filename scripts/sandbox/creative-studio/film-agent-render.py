@@ -7,8 +7,8 @@ def run(root,browser):
     assert video or (1<=len(times)<=13 and all(0<=t<=job['duration'] for t in times))
     if video:
         ffmpeg=shutil.which('ffmpeg');assert ffmpeg, 'FFmpeg missing on PATH; install FFmpeg and restart Studio'
-        assert job['fps']==24 and 0<job['duration']<=120
-        total=math.ceil(job['duration']*24)
+        fps=job['fps'];assert fps in (15,24) and 0<job['duration']<=120
+        total=math.ceil(job['duration']*fps)
 
     ctx=browser.new_context(viewport={'width':960,'height':540},offline=True,service_workers='block');blocked=[];errors=[]
     def route(r):
@@ -24,7 +24,7 @@ def run(root,browser):
         assert not errors and not blocked and not page.evaluate('events.some(e=>e.kind==="error")'),(errors,blocked,page.evaluate('events'))
         return Image.open(io.BytesIO(page.locator('iframe').screenshot(timeout=8000))).convert('RGB')
     if video:
-        args=[ffmpeg,'-hide_banner','-loglevel','error','-nostdin','-y','-f','rawvideo','-pixel_format','rgb24','-video_size','960x540','-framerate','24','-i','pipe:0']
+        args=[ffmpeg,'-hide_banner','-loglevel','error','-nostdin','-y','-f','rawvideo','-pixel_format','rgb24','-video_size','960x540','-framerate',str(fps),'-i','pipe:0']
         tracks=job.get('tracks',[])
         for track in tracks:
             assert track['file'].startswith('voice-') and track['file'].endswith('.wav') and '/' not in track['file'] and '\\' not in track['file']
@@ -35,15 +35,15 @@ def run(root,browser):
                 assert 0<=tr['start']<tr['end']<=job['duration']
                 delay=round(tr['start']*1000);slot=tr['end']-tr['start']
                 filters.append(f'[{i+1}:a]aresample=48000,aformat=channel_layouts=mono,atrim=duration={slot:.6f},adelay={delay}:all=1[a{i}]')
-            filters.append(''.join(f'[a{i}]' for i in range(len(tracks)))+f'amix=inputs={len(tracks)}:normalize=0,apad,atrim=duration={total/24:.8f}[mix]')
+            filters.append(''.join(f'[a{i}]' for i in range(len(tracks)))+f'amix=inputs={len(tracks)}:normalize=0,apad,atrim=duration={total/fps:.8f}[mix]')
             args+=['-filter_complex',';'.join(filters),'-map','0:v','-map','[mix]','-c:a','aac','-b:a','128k']
         else:args+=['-map','0:v','-an']
-        args+=['-c:v','libx264','-preset','fast','-crf','20','-maxrate','2400k','-bufsize','4800k','-pix_fmt','yuv420p','-movflags','+faststart','-t',f'{total/24:.8f}',str(root/'film.mp4')]
+        args+=['-c:v','libx264','-preset','fast','-crf','20','-maxrate','1350k' if fps==15 else '2400k','-bufsize','2700k' if fps==15 else '4800k','-pix_fmt','yuv420p','-movflags','+faststart','-t',f'{total/fps:.8f}',str(root/'film.mp4')]
         with open(root/'ffmpeg.log','wb') as log:
             proc=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=log)
             try:
                 for i in range(total):
-                    t=i/24;im=sample(t)
+                    t=i/fps;im=sample(t)
                     # Timed captions for captions-only projects. Local narration stays visually unmodified.
                     if not tracks:
                         n=next((n for n in job.get('narration',[]) if n['start']<=t<n['end']),None)
@@ -61,7 +61,7 @@ def run(root,browser):
                 proc.stdin.close();assert proc.wait(timeout=120)==0,'FFmpeg encoding failed'
             finally:
                 if proc.poll() is None:proc.kill();proc.wait()
-        (root/'report.json').write_text(json.dumps({'passed':True,'frames':total,'fps':24,'duration':total/24,'timeline_duration':job['duration'],'audio':bool(tracks),'width':960,'height':540,'network_attempts':blocked,'limitation':'Deterministic timeline re-render, not a recording of learner interaction.'}))
+        (root/'report.json').write_text(json.dumps({'passed':True,'frames':total,'fps':fps,'duration':total/fps,'timeline_duration':job['duration'],'audio':bool(tracks),'width':960,'height':540,'network_attempts':blocked,'limitation':'Deterministic timeline re-render, not a recording of learner interaction.'}))
     else:
         images=[];text_samples=[]
         for t in times:

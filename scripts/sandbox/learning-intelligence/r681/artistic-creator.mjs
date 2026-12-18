@@ -1,3 +1,6 @@
+import {TEACHING_COVERAGE_REVISION} from '../../creative-studio/teaching-coverage.mjs';
+import {LIVE_TEACHING_OBJECTIVE,TEACHING_REVISION} from '../../creative-studio/teaching-response.mjs';
+import {sphereRequest} from '../../creative-studio/sphere-artwork-production.mjs';
 import {productionMeasurements} from './turn-performance.mjs';
 import {performance} from 'node:perf_hooks';
 import {artisticVoiceAllowed,cinematicCapabilities} from '../../../../lib/myway-runtime/generation-capabilities.mjs';
@@ -6,9 +9,9 @@ import {artisticVoiceAllowed,cinematicCapabilities} from '../../../../lib/myway-
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {createArtisticProductionService,OBJECTIVE} from '../../creative-studio/artistic-production-service.mjs';
+import {createArtisticProductionService,definiteArtisticStartRejection} from '../../creative-studio/artistic-production-service.mjs';
 import {assertDirectoryChain} from '../../../../lib/myway-runtime/paths.mjs';
-export const ARTISTIC_CREATOR_REVISION='R698b.2';
+export const ARTISTIC_CREATOR_REVISION='R698c.4.2';
 export const ARTISTIC_STORE='artistic-production-v1';
 const markerName='artistic-inflight.json', ledgerName='accounting.json';
 const hash=x=>createHash('sha256').update(JSON.stringify(x,null,2)).digest('hex');
@@ -35,14 +38,15 @@ export function createLiveArtisticCreator({root,directory,serviceFactory=createA
  const service=serviceFactory({root,store,checkout:path.join(common,'lemo-opuscar-research'),pinFile:path.join(common,'cinematic-style-lab-v1','checkout-commit.txt'),motionRoot:path.join(common,'creative-studio-tools'),model:cinematicCapabilities.model,effort:cinematicCapabilities.effort,...serviceOptions});
  const markerFile=path.join(directory,markerName);
  async function preflight(voice){if(artisticBillingLock(directory)||service.locked()||service.busy())throw Error('Artistic production unavailable or billing unresolved');const s=service.status();if(!s.available||s.model!==cinematicCapabilities.model||s.effort!==cinematicCapabilities.effort)throw Error('Qualified Sol artistic toolkit required: '+(s.reason??'unavailable'));if(!service.catalog().some(x=>x.state!=='unavailable'))throw Error('No qualified artistic environments');await service.preflightVoice?.(voice);}
- async function create(context,qualification,{onProgress=()=>{},onAccount=()=>{}}={}){
+ async function create(context,qualification,{onProgress=()=>{},onAccount=()=>{},artworkLifecycle=null,previousArtwork=null,sceneParent=null}={}){
   const q=validateArtisticQualification({...qualification,confirm:true});await preflight(q.voice);
   if(context?.schema!=='myway-artistic-learner-context-v1'||!/^t\d+$/.test(context.turn_id??'')||typeof context.topic_id!=='string'||typeof context.learner_message!=='string'||!context.learner_message.trim()||Buffer.byteLength(JSON.stringify(context,null,2))>48000)throw Error('Invalid or oversized learner context; no B calls started');
+  if(sceneParent)try{if(hash(service.getQualifiedArtifact(sceneParent.project_id))!==hash(sceneParent))sceneParent=null;}catch{sceneParent=null;}
   const journal={schema:'myway-artistic-accounting-journal-v1',turn_id:context.turn_id,topic_id:context.topic_id,context_sha256:hash(context),budget_usd:q.budget_usd,stage:'starting',project_id:null,at:new Date().toISOString()};
   write(markerFile,journal,{initial:true});
-  let id,timer;
+  let id,timer,sphere=null;if(artworkLifecycle)try{sphere=sphereRequest(previousArtwork,context.topic_id);}catch{artworkLifecycle.cancel();}
   try{
-   id=service.start({style_mode:'production',interactive:true,question:context.learner_message,objective:OBJECTIVE,target:q.target,voice:q.voice,references:true,budget_usd:q.budget_usd,confirm:true},{learnerContext:context}).id;
+   id=service.start({style_mode:'production',interactive:true,question:context.learner_message,objective:LIVE_TEACHING_OBJECTIVE,target:q.target,voice:q.voice,references:true,budget_usd:q.budget_usd,confirm:true},{learnerContext:context,sceneParent,sphereArtwork:sphere,onSphereArtwork:decision=>{if(decision.artwork)artworkLifecycle?.stage(context.topic_id,decision.artwork);}}).id;
    if(!validProject(id))throw Error('Invalid artistic project identity');
    journal.project_id=id;journal.stage='running';write(markerFile,journal);
    // Use public progress only, never generated reasoning. Polling cannot create paid work.
@@ -59,12 +63,29 @@ export function createLiveArtisticCreator({root,directory,serviceFactory=createA
    if(settled.status==='ready'){
     const qualificationStart=performance.now();const manifest=service.getQualifiedArtifact(id);result.performance=productionMeasurements(settled,performance.now()-qualificationStart);
     if(manifest.schema!=='myway-artistic-experience-v1'||manifest.project_id!==id||manifest.learning_turn_id!==context.turn_id||manifest.learning_topic_id!==context.topic_id||manifest.learner_context_sha256!==journal.context_sha256||manifest.eligible_for_learner_evidence!==false||manifest.accounting.known_usd!==account.known_usd)throw Error('Qualified artistic artifact does not match learning turn');
-    result.status='ready';result.manifest=manifest;
+    if(manifest.teaching_response?.revision!==TEACHING_REVISION||manifest.teaching_response.eligible_for_learner_evidence!==false||manifest.teaching_response.coverage_gate?.revision!==TEACHING_COVERAGE_REVISION)throw Error('Qualified teaching review required for new live chapter');result.status='ready';result.manifest=manifest;
+    if(sphere)try{const decision=service.getSphereArtwork(id);if(decision){result.sphere_artwork={status:decision.kind==='unchanged'?'retained':'requested',kind:decision.kind,previous_version_id:decision.previous_version_id,source_sha256:decision.source_sha256??null,publication:'independent after durable chapter commit',publication_request_id:artworkLifecycle.requestId??null};artworkLifecycle.final(decision.artwork??null,context.topic_id,{previousVersionId:decision.previous_version_id});}else{result.sphere_artwork={status:'not_requested_by_model',publication_request_id:artworkLifecycle.requestId??null};artworkLifecycle.cancel('not_requested_by_model',context.topic_id);}}catch(e){artworkLifecycle.cancel('unavailable',context.topic_id,String(e.message).slice(0,250));result.sphere_artwork={status:'unavailable',reason:String(e.message).slice(0,250),publication_request_id:artworkLifecycle.requestId??null};}else result.sphere_artwork={status:'unavailable',reason:'Sphere artwork lifecycle unavailable or not enabled'};
+
    }else result.error=settled.error??settled.phase??'Production stopped; draft retained';
    // Known settlement only. If the state commit subsequently fails, existing
    // pending operation stays intact and no repeat B is automatically launched.
    fs.unlinkSync(markerFile);return result;
-  }catch(e){e.artisticAccountingFailure=true;throw e;}finally{if(timer)clearInterval(timer);}
+  }catch(e){
+   const proof=definiteArtisticStartRejection(e);
+   // Only the shared producer can attest to its own synchronous pre-launch rejection.
+   // A lost acknowledgement, arbitrary thrown error, running project or uncertain charge
+   // remains locked. Never retry or delete another operation's journal.
+   if(!id&&proof&&journal.stage==='starting'&&journal.project_id===null){
+    try{
+     if(hash(read(markerFile))!==hash(journal))throw Error('Pre-start journal changed');
+     const receiptName='artistic-start-rejected-'+randomUUID()+'.json',receipt={schema:'myway-artistic-prestart-rejection-v1',journal,proof,at:new Date().toISOString(),reason:String(e.message).slice(0,500),model_b_calls:0,known_usd:0,automatic_retry:false};
+     write(path.join(directory,receiptName),receipt,{initial:true});fs.unlinkSync(markerFile);
+     try{artworkLifecycle?.cancel('production_failed_before_start',context.topic_id);}catch{}
+     return {schema:'myway-artistic-production-result-v1',project_id:null,turn_id:context.turn_id,topic_id:context.topic_id,learner_context_sha256:journal.context_sha256,status:'failed',created_at:journal.at,accounting:{calls:0,known_usd:0,budget_usd:q.budget_usd,billing_unknown:false},prestart_rejection:{receipt:receiptName,...proof},error:'Artistic production did not start: '+receipt.reason,eligible_for_learner_evidence:false};
+    }catch(recovery){const failure=new Error('Definite pre-start rejection, but journal reconciliation failed: '+String(recovery.message));failure.artisticAccountingFailure=true;throw failure;}
+   }
+   e.artisticAccountingFailure=true;throw e;
+  }finally{if(timer)clearInterval(timer);}
  }
  function review({project_id,acknowledge}){
   if(!validProject(project_id)||acknowledge!=='REVIEWED UNKNOWN BILLING'||service.busy())throw Error('Explicit artistic billing review required');
@@ -78,6 +99,7 @@ export function createLiveArtisticCreator({root,directory,serviceFactory=createA
   if(saved?.status!=='ready'||!validProject(saved.project_id)||m?.learning_turn_id!==turn.id||m?.learning_topic_id!==turn.topic_id||m?.project_id!==saved.project_id||m?.learner_context_sha256!==saved.learner_context_sha256)throw Error('No qualified artistic chapter for this turn');
   const actual=service.getQualifiedArtifact(saved.project_id);if(hash(actual)!==hash(m))throw Error('Saved artistic manifest no longer matches the qualified project');
   if(kind==='manifest')return actual;
+  if(kind==='sphere-artwork')return service.getSphereArtwork(saved.project_id);
   if(kind==='prior-source')return service.priorSource(saved.project_id,arg);
   if(kind==='play')return service.playback(saved.project_id);
   if(kind==='frame')return service.frame(saved.project_id,arg);
