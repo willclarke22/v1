@@ -99,6 +99,7 @@ export function createLiveArtisticCreator({root,directory,serviceFactory=createA
   if(saved?.status!=='ready'||!validProject(saved.project_id)||m?.learning_turn_id!==turn.id||m?.learning_topic_id!==turn.topic_id||m?.project_id!==saved.project_id||m?.learner_context_sha256!==saved.learner_context_sha256)throw Error('No qualified artistic chapter for this turn');
   const actual=service.getQualifiedArtifact(saved.project_id);if(hash(actual)!==hash(m))throw Error('Saved artistic manifest no longer matches the qualified project');
   if(kind==='manifest')return actual;
+  if(kind==='discovery-sheet')return service.sheet(saved.project_id);
   if(kind==='sphere-artwork')return service.getSphereArtwork(saved.project_id);
   if(kind==='prior-source')return service.priorSource(saved.project_id,arg);
   if(kind==='play')return service.playback(saved.project_id);

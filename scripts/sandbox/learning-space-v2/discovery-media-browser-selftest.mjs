@@ -1,0 +1,2 @@
+import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
+const python=process.env.MYWAY_PYTHON||'python';const r=spawnSync(python,[fileURLToPath(new URL('./discovery-media-browser-check.py',import.meta.url))],{stdio:'inherit',timeout:90000,windowsHide:true});if(r.error||r.status!==0)throw Error('A2 media browser qualification failed: '+(r.error?.message??r.status??r.signal));

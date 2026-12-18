@@ -33,7 +33,7 @@ export function fitArtisticContext(input,{limit=ARTISTIC_CONTEXT_LIMIT}={}){
  // Prefer actual earlier human questions over an inferred narrative or optional creator history.
  if(input.journey_context){const previous=ceiling;ceiling=Math.min(ceiling,contextBytes(out)+Math.max(3500,Math.floor((ceiling-contextBytes(out))*.28)));out.journey_context={};for(const k of ['original_request','latest_prior_request','original_request_id','latest_prior_request_id','earlier_requests_may_no_longer_represent_intent','interpretation_is_not_evidence','previous_intention'])add(out.journey_context,k,input.journey_context[k],'journey_context.'+k);if(!Object.keys(out.journey_context).length)delete out.journey_context;ceiling=previous;}
  {const previous=ceiling;ceiling=Math.min(ceiling,contextBytes(out)+Math.max(7000,Math.floor((ceiling-contextBytes(out))*.68)));section(out,'learner_brief',input.learner_brief);ceiling=previous;}
- section(out,'cited_observations',input.cited_observations);section(out,'history',input.history);
+ section(out,'discovery_preferences',input.discovery_preferences);section(out,'cited_observations',input.cited_observations);section(out,'history',input.history);
  if(input.assessment_interpretation)for(const [k,v] of Object.entries(input.assessment_interpretation))if(k!=='uncertainty')section(out.assessment_interpretation,k,v,'assessment_interpretation.'+k);
  if(input.artistic_continuity){for(const k of ['recent_reports','environment_identity','prior_source_inventory','prior_timeline','prior_authored_source'])section(out.artistic_continuity,k,input.artistic_continuity[k],'artistic_continuity.'+k);}
  for(const k of ['attempt_context','previous_experience'])section(out,k,input[k]);
@@ -55,4 +55,14 @@ export function citedArtisticObservations(assessment,packet,currentId,history=[]
  const byId=new Map((packet.observations??[]).map(o=>[o.id,o])),result=[];
  for(const id of ids){if(result.length>=8)break;if(seen.has(id)||!allowed.has(id)||!byId.has(id))continue;seen.add(id);result.push(structuredClone(byId.get(id)));}
  return result;
+}
+
+// Pass only A1's actually retrieved, supported contextual preferences. These
+// are evidence-grounded hypotheses, not teaching instructions or style rules.
+export function selectedDiscoveryPreferences(packet){
+ const allowed=new Set(packet.allowed_evidence_ids??[]),byId=new Map((packet.observations??[]).map(o=>[o.id,o]));const out=[];
+ for(const m of packet.memory_candidates??[]){if(out.length>=4)break;if(m.type!=='teaching_response'||!['active','provisional','challenged'].includes(m.status))continue;const refs=(m.visible_support_ids??[]).filter(id=>allowed.has(id)).map(id=>byId.get(id)).filter(o=>o?.kind==='human_discovery_choice');if(!refs.length)continue;
+ const project=o=>({id:o.id,topic_id:o.topic_id,text:String(o.text??'').slice(0,900),presentation:(o.conditions?.discovery_receipt?.presentation??[]).slice(0,2),not_learning_effectiveness:true});
+ out.push({record_id:m.id,claim:String(m.current_claim).slice(0,600),topics:m.topics,uncertainty:m.uncertainty,status:m.status,support:refs.slice(-2).map(project),counterevidence:(m.visible_counter_ids??[]).filter(id=>allowed.has(id)&&byId.has(id)).slice(-2).map(id=>project(byId.get(id))),contextual_not_prescriptive:true});}
+ return out;
 }
