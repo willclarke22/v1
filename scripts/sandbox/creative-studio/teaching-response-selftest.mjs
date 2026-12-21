@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {TEACHING_COVERAGE_REVISION,COVERAGE_FILE} from './teaching-coverage.mjs';
-import {TEACHING_REVISION,TEACHING_MIN_SECONDS,TEACHING_MAX_SECONDS,createTeachingPlan,verifyTeachingPlan,reviseTeachingPlan,createTeachingReview,verifyTeachingReview,teachingManifest} from './teaching-response.mjs';
+import {TEACHING_REVISION,TEACHING_PROMPT_VERSION,LIVE_TEACHING_OBJECTIVE,TEACHING_MIN_SECONDS,TEACHING_MAX_SECONDS,createTeachingPlan,verifyTeachingPlan,reviseTeachingPlan,createTeachingReview,verifyTeachingReview,teachingManifest} from './teaching-response.mjs';
+import {INTERACTIVE_PROMPT_REVISION} from './experience-contract.mjs';
 import {toolsFor,system,OBJECTIVE} from './artistic-production-contract.mjs';
 import {decodeActions} from './film-agent-provider.mjs';
 import {timeline} from './artistic-project-files.mjs';
@@ -32,7 +33,15 @@ assert(!ordinary.find(t=>t.function.name==='select_environment').function.parame
 assert(!ordinary.some(t=>t.function.name==='revise_teaching_plan'));
 for(const n of ['select_environment','fork_previous_scene'])assert(liveTools.find(t=>t.function.name===n).function.parameters.required.includes('teaching_plan'));
 assert(liveTools.find(t=>t.function.name==='finish_film').function.parameters.required.includes('answer_review'));
-assert(system(live).startsWith('LEARNING SPACE — TEACHING FIRST'));assert(!system(old).includes('LEARNING SPACE — TEACHING FIRST'));
+const integrated={...live,prompt_revision:INTERACTIVE_PROMPT_REVISION,teaching_coverage_revision:TEACHING_COVERAGE_REVISION,objective:LIVE_TEACHING_OBJECTIVE};
+const composed=system(integrated),standalone=system({...old,prompt_revision:INTERACTIVE_PROMPT_REVISION});
+assert.equal(TEACHING_PROMPT_VERSION,'R698c.4.5-artistic-production');
+assert(composed.startsWith('LEARNING SPACE — INTEGRATED TEACHING AND ARTISTIC EXPERIENCE'));
+for(const phrase of ['Conceive the educational explanation and its artistic realization together','creative vision in visual_strategy','cinematography','No particular style, shot, number of movements','TEACHING COVERAGE — Identify the important ideas','entire slot containing the central answer must end','review_note',"You are MyWay's creator of learning experiences.",'mywayMotion/mywayCinema/mywayTools','window.renderExperience(ctx)'])assert(composed.includes(phrase),phrase);
+for(const phrase of ['TEACHING FIRST','governs the filmmaking guidance','then realize that response as an experience','Plan the excellent conversational response first'])assert(!composed.includes(phrase),phrase);
+assert(!standalone.includes('LEARNING SPACE — INTEGRATED'));assert(!standalone.includes('TEACHING COVERAGE'));assert(standalone.includes("You are MyWay's creator of learning experiences."));
+assert.deepEqual(toolsFor(integrated,true,false).find(t=>t.function.name==='select_environment').function.parameters,liveTools.find(t=>t.function.name==='select_environment').function.parameters);
+assert.deepEqual(toolsFor(integrated,true,false).find(t=>t.function.name==='finish_film').function.parameters,liveTools.find(t=>t.function.name==='finish_film').function.parameters);
 const response=(name,a)=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({note:'fixture',actions:[{name,arguments_json:JSON.stringify(a)}]})}}]});
 assert.throws(()=>decodeActions(response('select_environment',{slug:'test',reason:'r',adaptation:'a'}),liveTools),/schema/);
 assert.equal(decodeActions(response('select_environment',{slug:'test',reason:'r',adaptation:'a',teaching_plan:plan}),liveTools).actions.length,1);
@@ -61,7 +70,7 @@ const hasError=(state,tool,pattern)=>state.last_results.some(x=>x.tool===tool&&p
 const provider=async payload=>{
  calls++;const current=JSON.parse(payload.messages.at(-1).content[0].text);
  if(calls===1){
-  assert(payload.messages[0].content.includes('TEACHING COVERAGE'));
+  assert(payload.messages[0].content.startsWith('LEARNING SPACE — INTEGRATED TEACHING AND ARTISTIC EXPERIENCE'));assert(payload.messages[0].content.includes('TEACHING COVERAGE'));assert(payload.messages[0].content.includes('inspect the delivered experience as its director'));
   return result(['select_environment',{slug:'test',reason:'Show a concrete fact',adaptation:'Use hatch comparison',teaching_plan:spokenPlan}]);
  }
  if(calls===2){

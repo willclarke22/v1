@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';import {createHash} from 'node:crypto';
+import {artisticRightsRegistry,rightsDecision,assertPublicArtisticRelease,publicArtisticReleaseCheck} from '../creative-studio/artistic-rights.mjs';
+import {createRightsCalibrationAccess} from '../learning-intelligence/r681/rights-calibration-previews.mjs';
+import {createDiscoveryResources} from '../learning-intelligence/r681/discovery-resources.mjs';
+const r=artisticRightsRegistry(),rows=r.rows();assert.equal(rows.length,67);
+assert.equal(rows.filter(x=>x.historical_credits.verified_in_bundled_source).length,62);
+assert.equal(rows.filter(x=>x.current_published_credits.review==='screened full published credits page').length,67);
+assert.equal(rows.filter(x=>x.explicit_exclusions.includes('publisher_excludes_narration')).length,6);
+for(const x of rows){assert(rightsDecision(x.slug,'published_link').allowed);for(const use of ['demo_streaming','demo_rehosting','original_poster_model_input','commercial_generation','commercial_distribution','public_release'])assert(!rightsDecision(x.slug,use,{privateResearch:true}).allowed);assert(!rightsDecision(x.slug,'local_historical_engine_research').allowed);assert.equal(rightsDecision(x.slug,'local_historical_engine_research',{privateResearch:true}).allowed,x.slug!=='living-screencast');}
+assert.equal(rows.filter(r=>rightsDecision(r.slug,'original_poster_display',{privateResearch:true}).allowed).length,49);assert(rows.every(r=>!rightsDecision(r.slug,'original_poster_display').allowed));
+assert(rightsDecision('living-screencast','local_original_engine_research',{privateResearch:true}).allowed);assert(!rightsDecision('living-screencast','local_original_engine_research').allowed);assert(!rightsDecision('blueprint','local_original_engine_research',{privateResearch:true}).allowed);assert(!rightsDecision('unknown','published_link').allowed);assert(!rightsDecision('blueprint','invented-right').allowed);assert.throws(assertPublicArtisticRelease,/67 environments not cleared/);assert.equal(publicArtisticReleaseCheck().ready,false);
+const bytes=Buffer.from([255,216,12,42,255,217]),digest=b=>createHash('sha256').update(b).digest('hex'),sheet=digest(bytes);
+const fake=()=>({data:{styles:[{slug:'blueprint'},{slug:'living-screencast'},{slug:'hd-2d'}]},lib:{}});let prepared=[];
+const access=createRightsCalibrationAccess('/fixture',{loader:fake,recipe:s=>{prepared.push(s);return {identity:'fixture'};},verifyReceipt:(d,s)=>s==='blueprint'?{sheet_sha256:sheet,render:{times:[0,1,2]}}:null,read:()=>bytes,transform:async()=>({full:bytes,thumb:bytes})});
+assert.equal(access.get('blueprint'),null);const pack=await access.prepare();assert.deepEqual(prepared,['blueprint','living-screencast','hd-2d']);assert.equal(pack.calibration_count,1);assert(pack.previews.blueprint.startsWith('data:image/jpeg;base64,'));assert.equal(access.get('living-screencast'),null);assert.equal(access.get('hd-2d'),null);assert.deepEqual(access.get('blueprint').bytes,bytes);
+const changed=access.get('blueprint');changed.bytes[2]=0;assert.deepEqual(access.get('blueprint').bytes,bytes);
+const res=createDiscoveryResources({calibrationReader:s=>access.get(s),readPoster:()=>{throw Error('ORIGINAL POSTER MUST NOT BE READ');}}),state={turns:[],topics:[]};
+assert(res.inventory(state,[]).styles.find(x=>x.id==='style:blueprint').poster_candidate);assert(!res.inventory(state,[]).styles.find(x=>x.id==='style:living-screencast').poster_candidate);
+assert.equal(res.resolve(state,'style:blueprint').descriptor.kind,'style-calibration');assert.throws(()=>res.resolve(state,'style:living-screencast'),/unavailable/);
+assert.throws(()=>res.exact(state,{id:'style:blueprint',kind:'style-poster'}),/identity changed/);
+const server=fs.readFileSync(new URL('../learning-intelligence/r681/server.mjs',import.meta.url),'utf8');assert(server.includes('calibrationReader:slug=>calibrationAccess.get(slug)')&&server.includes("source_kind:'myway-calibration'")&&!server.includes('createEnvironmentPreviewLoader(ROOT)'));
+const ui=fs.readFileSync(new URL('../../../ui/learning-space-v2/environment-panel.tsx',import.meta.url),'utf8');assert(ui.includes('Original poster withheld pending rights review')&&ui.includes('Generation is quarantined'));
+console.log('PASS exact 67-row rights registry, 62 bundled credits, six voice exceptions, historical mascot quarantine, original engine eligibility, no default grants, public release blocked, verified calibration-only media, stale original mismatch and safe fallback.');

@@ -24,3 +24,23 @@ export function discoveryFocus(ids,focused){return ids.includes(focused??'')?nul
 
 // A1 is urgent only at a natural boundary; the active A2 scene stays mounted.
 export function discoveryPresentation({questionId,engagedId,open,clarificationPending,answeringClarification}){const active=!!questionId&&open;const clarificationFirst=!!clarificationPending&&(!active||questionId!==engagedId||answeringClarification);return {showDiscovery:active&&!clarificationFirst,showClarification:clarificationFirst,notifyClarification:!!clarificationPending&&active&&!clarificationFirst};}
+
+
+// Presentation-only itinerary; no model calls, persistence or learner evidence.
+// The camera may be held/interrupted, and a new question owns a distinct itinerary.
+export function planDiscoveryTravel(questionId,ids,enabled=true){
+ const route=[...new Set(ids)].slice(0,4);
+ return {questionId,route,index:0,phase:enabled&&route.length?'ready':'complete',commandSeq:null};
+}
+export function travelActive(t){return !!t&&['ready','moving','dwell'].includes(t.phase);}
+export function travelDestination(t){return travelActive(t)?t.route[t.index]??null:null;}
+export function travelEvent(t,event){
+ if(!travelActive(t)||event.questionId!==t.questionId)return t;
+ if(event.kind==='cancel')return {...t,phase:'cancelled',commandSeq:null};
+ if(event.kind==='depart'&&t.phase==='ready'&&Number.isSafeInteger(event.seq))return {...t,phase:'moving',commandSeq:event.seq};
+ if((event.kind==='arrive'&&t.phase==='moving'&&event.seq===t.commandSeq)||(event.kind==='already_here'&&t.phase==='ready')){
+  return {...t,phase:t.index+1<t.route.length?'dwell':'complete',commandSeq:null};
+ }
+ if(event.kind==='next'&&t.phase==='dwell')return {...t,index:t.index+1,phase:'ready'};
+ return t;
+}

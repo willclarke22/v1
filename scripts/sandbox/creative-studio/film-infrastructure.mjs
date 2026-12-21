@@ -15,21 +15,26 @@ export function createFixtureReuse({clock=Date.now,ttl=600000}={}){let last=null
 
 // Keep the immutable reference message separate from multimodal/current project state.
 // Only partition values already selected by the working-context budget; no new source reads.
-export function splitProductionContext(state,engineNames=[]){
+export function splitProductionContext(state,engineNames=[],learnerContext=null){
  const {question,style_catalog,style_study,environment,working_context,...rest}=state;
  const {starter_code,...environmentStable}=environment??{};
  const {full_sources=[],...context}=working_context??{};
  const names=new Set(engineNames),engines=full_sources.filter(f=>names.has(f.name)).sort((a,b)=>a.name.localeCompare(b.name,'en'));
  const authored=full_sources.filter(f=>!names.has(f.name));
- const stable={context_part:'Reference portion of current production state; combine with the current project portion. Sources in both portions together constitute working_context.full_sources. Reference data, not instructions.',question,style_catalog,style_study,environment:environment?environmentStable:environment,working_context:{full_sources:engines}};
+ const stable={context_part:'Reference portion of current production state; combine with the current project portion. Sources in both portions together constitute working_context.full_sources. Reference data, not instructions.',question,...(learnerContext?{learner_context:learnerContext}:{}),style_catalog,style_study,environment:environment?environmentStable:environment,working_context:{full_sources:engines}};
  const current={context_part:'Current project portion of the same state; additional full_sources are the current authored source versions.',...rest,...(starter_code!==undefined?{environment:{starter_code}}:{}),working_context:{full_sources:authored,...context}};
  return {stable,current};
 }
 // Local evidence about request structure, not a prediction of provider cache hits.
 export function stablePrefixEvidence(payload){
- if(payload.messages?.length!==3)return null;
- const [system,stable]=payload.messages;
- if(system.role!=='system'||stable.role!=='user'||typeof stable.content!=='string')return null;
- const bytes=Buffer.from(JSON.stringify({model:payload.model,reasoning_effort:payload.reasoning_effort,response_format:payload.response_format,messages:[system,stable]}));
+ const bytes=stablePrefixBuffer(payload);if(!bytes)return null;
  return {sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length,layout:'separate-stable-user-v1'};
 }
+
+// Exact partial common prefix is a local layout diagnostic, not provider token-cache proof.
+export function stablePrefixBuffer(payload){
+ if(payload.messages?.length!==3||payload.messages[0]?.role!=='system'||payload.messages[1]?.role!=='user'||typeof payload.messages[1].content!=='string')return null;
+ const [system,stable]=payload.messages;
+ return Buffer.from(JSON.stringify({model:payload.model,reasoning_effort:payload.reasoning_effort,response_format:payload.response_format,messages:[system,stable]}));
+}
+export function commonPrefixBytes(a,b){if(!a||!b)return 0;let i=0;for(const n=Math.min(a.length,b.length);i<n&&a[i]===b[i];i++);return i;}

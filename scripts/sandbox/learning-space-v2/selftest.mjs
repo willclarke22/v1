@@ -73,7 +73,7 @@ group('click arbitration, empty catalog-driven startup and no legacy imports in 
   // B.12.3: one shared composer surface, with the accessible submit control inside it.
   assert.match(css,/\.space \.bottomComposer form\{[^}]*border-radius:32px;[^}]*background:/);
   assert.match(css,/\.space \.bottomComposer textarea\{[^}]*border:0;[^}]*background:transparent;/);
-  assert.match(css,/\.space \.bottomComposer button\{[^}]*width:42px;height:42px;border-radius:50%/);
+  assert.match(css,/\.space \.bottomComposer button\[type=submit\]\{[^}]*width:42px;height:42px;border-radius:50%/);
   assert.match(ui,/<div ref=\{composerRef\} className=\{styles.bottomComposer\}><form onSubmit=\{sendLearning\}><textarea[^]*?<button type='submit' disabled=\{!canSendLearning\} aria-label=\{liveBusy\?'Preparing message':'Send message'\}[^]*?<\/button><\/form>/);
   // The historical replay identifier remains available for explicit read-only replay.
   assert.ok(ui.includes("id:'local-learning01-replay'"));assert.ok(ui.includes('embedding:null,activeExperienceId:SAVED_REPLAY_ID'));assert.ok(ui.includes('SavedExperience experienceId={replayTopic.activeExperienceId!}')&&ui.includes('onExit={exit}'));assert.ok(ui.includes('paused={immersive}'));assert.ok(!ui.includes('Explore demo space'));assert.ok(!ui.includes('/api/message'));assert.ok(!ui.includes('/api/bootstrap'));assert.ok(!ui.includes('localStorage'));
@@ -95,7 +95,7 @@ group('B.12.4 distance-preserving selection and original light-blue readiness ac
  assert.ok(scene.includes('if(selection)followPivot(camera.position,controls.target,m.to.target,1'));
  assert.ok(scene.includes('followPivot(camera.position,controls.target,ride.goal'));
  assert.ok(ui.includes("if(kind==='select'){if(focused&&focused!==id)setFocused(id);issue('select',id);}"));
- assert.ok(ui.includes("issue(focused?'select':'focus',discoveryFocusId)"));
+ assert.ok(ui.includes("issue('select',id,true)"));
  assert.ok(css.includes('#7bafd499')&&!css.includes('#9ed9bd99')&&!css.includes('#a9e2c3'));
 });
 // Mock only: no actual local or paid service calls.

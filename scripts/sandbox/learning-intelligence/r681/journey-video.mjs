@@ -1,5 +1,6 @@
 // Local, read-only cinematic replay for the explicit private journey export.
 // The renderer works from the qualified frame and existing WAVs, not the learner's desktop.
+import {projectedArtisticTurns} from './environment-selection.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const MiB=1024*1024;
@@ -42,7 +43,7 @@ export async function renderQualifiedJourneyVideo(turn,readQualified,{renderer,c
 // Order current chapter first, then same-topic chapters, newest first, then other saved chapters.
 // Only ready saved turns get rendered. Bounded serial work; optional process-local cache, no session writes.
 export async function prepareJourneyVideos(state,selected,readQualified,{renderer,cache,topicOnly=false}={}){
- const rows=state.turns.filter(t=>(!topicOnly||t.topic_id===selected?.topic_id)&&t.artistic_production?.status==='ready'&&/^film-[a-f0-9]{32}$/.test(t.artistic_production.project_id??'')).reverse();
+ const rows=projectedArtisticTurns(state).filter(t=>(!topicOnly||t.topic_id===selected?.topic_id)&&t.artistic_production?.status==='ready'&&/^film-[a-f0-9]{32}$/.test(t.artistic_production.project_id??'')).reverse();
  rows.sort((a,b)=>Number(b.artistic_production.project_id===selected?.root)-Number(a.artistic_production.project_id===selected?.root)||Number(b.topic_id===selected?.topic_id)-Number(a.topic_id===selected?.topic_id));
  const results=new Map();let attempted=0,bytes=0;
  for(const turn of rows){

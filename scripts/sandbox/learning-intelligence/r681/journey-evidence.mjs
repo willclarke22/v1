@@ -1,6 +1,7 @@
 import {snapshotDiscoveryMedia} from './discovery-resources.mjs';
 // R698c.0: read-only, bounded snapshot of the existing research stores.
 // A project is admitted by saved turn/journal identity, never a caller-supplied path.
+import {projectedArtisticTurns,artisticVersions} from './environment-selection.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -15,7 +16,7 @@ const MiB=1024*1024, sha=b=>createHash('sha256').update(b).digest('hex');
 const json=x=>Buffer.from(JSON.stringify(x,null,2));
 const projectId=/^film-[a-f0-9]{32}$/;
 const turnId=/^t[0-9]+$/;
-const sessionFile=/^(state|pending|deferred-evidence|discovery-inbox|clarification-[a-f0-9-]{36}|discovery-operation-[a-f0-9-]{36}|accounting|billing-recovery|billing-recovery-original-accounting|creative-evaluation|source-reviews|narration-operation-[a-f0-9-]{36}|finished-operation-[a-f0-9-]{36}|completed-operation-[a-f0-9-]{36}|browser-operation-[a-f0-9-]{36}|t[0-9]+-(?:trace|delivery)|rev-[a-f0-9-]{36}-(?:trace|delivery|failed-trace|recovery))\.json$/;
+const sessionFile=/^(state|pending|deferred-evidence|discovery-inbox|clarification-[a-f0-9-]{36}|discovery-operation-[a-f0-9-]{36}|accounting|billing-recovery|billing-recovery-original-accounting|creative-evaluation|source-reviews|narration-operation-[a-f0-9-]{36}|finished-operation-[a-f0-9-]{36}|completed-operation-[a-f0-9-]{36}|browser-operation-[a-f0-9-]{36}|env-[a-f0-9-]{36}-trace|t[0-9]+-(?:trace|delivery)|rev-[a-f0-9-]{36}-(?:trace|delivery|failed-trace|recovery))\.json$/;
 const extraSession=/^(spatial-layout-v1|artistic-inflight|artistic-billing-reviewed-film-[a-f0-9]{32}|artistic-start-rejected-[a-f0-9-]{36})\.json$/;
 const projectFile=/^(?:metadata|learner-context|sphere-artwork-request|sphere-artwork-decision|scene-continuation-request|scene-continuation-decision|teaching-plan|teaching-review|teaching-coverage|accounting|activity|timeline|checkpoint|interaction-receipt|environment-preflight|environment-provenance|foundation-provenance|working-context|notes|treatment|watercolor-reference|watercolor-starter|recovery-\d+|billing-lock-reviewed-[a-f0-9-]{36})\.json$|^LICENSE-LemoLab\.txt$/;
 const allowedProjectFolders={source:/^[A-Za-z][A-Za-z0-9_-]{0,48}\.(?:html|js|css)$/,trace:/^(?:request|response|tools|error|argument-repair)-\d+\.json$/,evidence:/^(?:[a-z][a-z0-9-]{0,79})\.(?:jpg|png|json)$/, 'local-speech':/^[a-f0-9]{64}(?:-rejected)?\.(?:wav|json)$/};
@@ -37,8 +38,8 @@ export function buildJourneyEvidence({directory:d,session,mode,selected=null,dia
  const stateBytes=safeRead(d,'state.json',50*MiB),state=JSON.parse(stateBytes);
  if(state.learner!==session||state.mode!==mode||!Array.isArray(state.turns)||!Array.isArray(state.topics))throw Error('Session snapshot identity mismatch');
  if(selected?.topic_id!=null&&!state.topics.some(t=>t.id===selected.topic_id))throw Error('Unknown selected topic');
- if(selected?.root&&!state.turns.some(t=>t.artistic_production?.project_id===selected.root||t.variants?.bx===selected.root))throw Error('Unknown selected chapter');
- if(selected?.root&&selected.topic_id&&!state.turns.some(t=>t.topic_id===selected.topic_id&&(t.artistic_production?.project_id===selected.root||t.variants?.bx===selected.root)))throw Error('Selected chapter belongs to another topic');
+ if(selected?.root&&!state.turns.some(t=>artisticVersions(t).some(p=>p.project_id===selected.root)||t.variants?.bx===selected.root))throw Error('Unknown selected chapter');
+ if(selected?.root&&selected.topic_id&&!state.turns.some(t=>t.topic_id===selected.topic_id&&(artisticVersions(t).some(p=>p.project_id===selected.root)||t.variants?.bx===selected.root)))throw Error('Selected chapter belongs to another topic');
  add('session/state.json',stateBytes,{required:true});
  const paths=sessionExportPaths(d,{unified:true});
  // Prioritize accounting/operation and model JSON over potentially large historical media.
@@ -47,7 +48,7 @@ export function buildJourneyEvidence({directory:d,session,mode,selected=null,dia
  let ledger=[],ledgerAvailable=false;const ledgerEntry=entries.find(([n])=>n==='session/accounting.json');if(ledgerEntry){ledger=JSON.parse(ledgerEntry[1]);if(!Array.isArray(ledger))throw Error('Invalid session accounting');ledgerAvailable=true;}
  const journalEntry=entries.find(([n])=>n==='session/artistic-inflight.json'),journal=journalEntry?JSON.parse(journalEntry[1]):null;
  const refs=new Map();
- for(const t of state.turns){const p=t.artistic_production;if(!p)continue;if(p.project_id===null&&p.status==='failed'&&p.accounting?.calls===0&&p.accounting?.billing_unknown===false&&p.prestart_rejection?.provider_request_started===false&&/^artistic-start-rejected-[a-f0-9-]{36}\.json$/.test(p.prestart_rejection.receipt??'')&&p.turn_id===t.id&&p.topic_id===t.topic_id){if(!paths.includes(p.prestart_rejection.receipt))omissions.push({turn_id:t.id,reason:'pre-start rejection receipt unavailable'});continue;}if(!projectId.test(p.project_id??'')||!turnId.test(t.id)||p.turn_id!==t.id||p.topic_id!==t.topic_id){omissions.push({turn_id:t.id,reason:'invalid saved artistic association'});continue;}if(refs.has(p.project_id))throw Error('Duplicate saved project association');refs.set(p.project_id,{turn:t,result:p});}
+ for(const t of projectedArtisticTurns(state)){const p=t.artistic_production;if(!p)continue;if(p.project_id===null&&p.status==='failed'&&p.accounting?.calls===0&&p.accounting?.billing_unknown===false&&p.prestart_rejection?.provider_request_started===false&&/^artistic-start-rejected-[a-f0-9-]{36}\.json$/.test(p.prestart_rejection.receipt??'')&&p.turn_id===t.id&&p.topic_id===t.topic_id){if(!paths.includes(p.prestart_rejection.receipt))omissions.push({turn_id:t.id,reason:'pre-start rejection receipt unavailable'});continue;}if(!projectId.test(p.project_id??'')||!turnId.test(t.id)||p.turn_id!==t.id||p.topic_id!==t.topic_id){omissions.push({turn_id:t.id,reason:'invalid saved artistic association'});continue;}if(refs.has(p.project_id))throw Error('Duplicate saved project association');refs.set(p.project_id,{turn:t,result:p});}
  if(journal&&projectId.test(journal.project_id??'')&&turnId.test(journal.turn_id)&&typeof journal.topic_id==='string'&&!refs.has(journal.project_id))refs.set(journal.project_id,{turn:{id:journal.turn_id,topic_id:journal.topic_id},result:{status:'unresolved',learner_context_sha256:journal.context_sha256}});
  const order=[...refs].sort(([a,x],[b,y])=>Number(b===selected?.root)-Number(a===selected?.root)||Number(y.turn.topic_id===selected?.topic_id)-Number(x.turn.topic_id===selected?.topic_id));
  const projectRoot=path.join(d,'artistic-production-v1','projects');
@@ -109,7 +110,7 @@ export async function buildJourneyEvidenceWithVideos(args,{renderer,cache}={}){
  const stateBytes=safeRead(directory,'state.json',50*MiB),state=JSON.parse(stateBytes);
  if(mode!=='real'||state.learner!==session||state.mode!==mode||!Array.isArray(state.turns)||!Array.isArray(state.topics))throw Error('Session snapshot identity mismatch');
  if(selected?.topic_id!=null&&!state.topics.some(t=>t.id===selected.topic_id))throw Error('Unknown selected topic');
- if(selected?.root&&!state.turns.some(t=>(!selected.topic_id||t.topic_id===selected.topic_id)&&(t.artistic_production?.project_id===selected.root||t.variants?.bx===selected.root)))throw Error('Unknown selected chapter');
+ if(selected?.root&&!state.turns.some(t=>(!selected.topic_id||t.topic_id===selected.topic_id)&&(artisticVersions(t).some(p=>p.project_id===selected.root)||t.variants?.bx===selected.root)))throw Error('Unknown selected chapter');
  const topicOnly=args.scope==='topic-media';
  if(args.scope!=null&&!['full','topic-media'].includes(args.scope)||topicOnly&&!selected?.topic_id)throw Error('Invalid export scope');
  const replays=await prepareJourneyVideos(state,selected,readQualified,{renderer,cache,topicOnly});
@@ -125,7 +126,7 @@ export async function buildJourneyEvidenceWithVideos(args,{renderer,cache}={}){
 function buildTopicMedia({state,selected,readQualified,replays,artworkDir}){
  const entries=[],names=new Set(),omissions=[],chapters=[];let bytes=0;const limit=60*MiB;
  const add=(name,b)=>{if(!nameOK(name)||names.has(name))throw Error('Invalid topic media path');if(!Buffer.isBuffer(b))b=json(b);if(bytes+b.length>limit||entries.length>=2000){omissions.push({path:name,reason:'topic media limit'});return false;}entries.push([name,b]);names.add(name);bytes+=b.length;return true;};
- for(const t of state.turns.filter(t=>t.topic_id===selected.topic_id&&t.artistic_production?.status==='ready')){
+ for(const t of projectedArtisticTurns(state).filter(t=>t.topic_id===selected.topic_id&&t.artistic_production?.status==='ready')){
   const id=t.artistic_production.project_id,r=replays.get(id),row={turn_id:t.id,project_id:id,status:'omitted'};chapters.push(row);try{const m=readQualified(t,'manifest');if(r?.status!=='ready'||!projectId.test(id)||!turnId.test(t.id)||m.project_id!==id||m.learning_turn_id!==t.id||m.learning_topic_id!==t.topic_id||m.artifact_sha256!==t.artistic_production.manifest?.artifact_sha256||r.receipt.qualified_manifest_sha256!==sha(JSON.stringify(m))||r.receipt.project_id!==id||r.receipt.turn_id!==t.id||r.receipt.topic_id!==t.topic_id||sha(r.video)!==r.receipt.sha256)throw Error(r?.reason??'Replay unavailable or identity changed');const p='media/'+t.id+'-'+id+'.mp4',receipt=json(r.receipt);if(bytes+r.video.length+receipt.length>limit||entries.length+2>2000)throw Error('Topic media limit');add(p,r.video);add(p.replace(/\.mp4$/,'.json'),receipt);Object.assign(row,{status:'included',path:p,cache_hit:r.receipt.cache_hit===true});}catch(e){omissions.push({project_id:id,reason:String(e.message).slice(0,300)});}
  }
  const sphereArtwork=snapshotJourneyArtwork({dir:artworkDir,state,selected,readQualified,topicOnly:true,add,read:safeRead,omissions});

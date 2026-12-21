@@ -1,0 +1,12 @@
+export function updateReadyChapters(previous:Array<{id:string;live?:boolean;latestArtifactId?:string|null}>|null,next:Array<{id:string;live?:boolean;latestArtifactId?:string|null}>,pending?:Record<string,string>):Record<string,string>;
+export function consumeReadyChapter(pending:Record<string,string>,id:string|null|undefined,artifact:string|null|undefined):Record<string,string>;
+export function discoveryOpportunity(requestId:string|null,status:{activity_id?:string|null;automatic_ready?:boolean;activity_handled?:boolean;busy?:boolean;clarification_pending?:boolean}|null,open:boolean,inFlight:boolean):'none'|'wait'|'start'|'handled';
+export function discoveryMatches(expected:string|null,status:{activity_id?:string|null}):boolean;
+export function discoveryFocus(ids:string[],focused:string|null):string|null;
+export function discoveryPresentation(p:{questionId:string|null;engagedId:string|null;open:boolean;clarificationPending:boolean;answeringClarification:boolean}):{showDiscovery:boolean;showClarification:boolean;notifyClarification:boolean};
+export type DiscoveryTravel={questionId:string;route:string[];index:number;phase:'ready'|'moving'|'dwell'|'complete'|'cancelled';commandSeq:number|null};
+export type DiscoveryTravelEvent={questionId:string;kind:'cancel'|'depart'|'arrive'|'already_here'|'next';seq?:number};
+export function planDiscoveryTravel(questionId:string,ids:string[],enabled?:boolean):DiscoveryTravel;
+export function travelActive(t:DiscoveryTravel|null):boolean;
+export function travelDestination(t:DiscoveryTravel|null):string|null;
+export function travelEvent(t:DiscoveryTravel,event:DiscoveryTravelEvent):DiscoveryTravel;

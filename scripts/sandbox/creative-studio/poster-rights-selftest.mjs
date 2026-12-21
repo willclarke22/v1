@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {artisticRightsRegistry,rightsDecision,publicArtisticReleaseCheck} from './artistic-rights.mjs';
+import {jpegDimensions,sha,oid,currentPublisherEvidence,reconcilePosters,collectPosterEvidence} from './poster-rights-evidence.mjs';
+import {PIN} from './cinematic-foundation.mjs';
+const access=artisticRightsRegistry(),rows=access.rows(),counts=access.registry.poster_screen_counts;
+assert.equal(rows.length,67);
+assert.deepEqual(counts,{'third-party-visual-review':21,'priority-candidate':39,'contributor-candidate':2,'additional-visual-review':4,'explicit-exclusion':1});
+assert.equal(rows.filter(r=>r.poster_screen.classification==='explicit-exclusion')[0].slug,'living-screencast');
+assert.equal(access.get('teardown').poster_screen.classification,'third-party-visual-review');assert.equal(access.get('teardown').poster_screen.reported_current_spdx_expression,'CC-BY-4.0');
+assert.equal(access.get('chalkboard').poster_screen.classification,'priority-candidate');assert.equal(access.get('chalkboard').policy.demo_streaming,'blocked_exclusion');
+for(const r of rows){assert.equal(r.poster_screen.historical_poster_version_match,'pending_local_evidence');for(const use of ['original_poster_model_input','public_release','demo_streaming'])assert(!rightsDecision(r.slug,use,{privateResearch:true}).allowed);}
+assert(!publicArtisticReleaseCheck().ready);assert.equal(rows.filter(r=>rightsDecision(r.slug,'original_poster_display',{privateResearch:true}).allowed).length,49);assert(rows.every(r=>!rightsDecision(r.slug,'original_poster_display').allowed));
+const jpeg=Buffer.from([255,216,255,192,0,11,8,2,28,3,192,1,1,17,0,255,217]);assert.deepEqual(jpegDimensions(jpeg),{width:960,height:540});assert.throws(()=>jpegDimensions(Buffer.from([255,216,255,217])));assert.throws(()=>jpegDimensions(Buffer.concat([jpeg.subarray(0,-2),Buffer.from([0,0])])));assert.throws(()=>jpegDimensions(Buffer.from([255,216,255,225,255,255,0,0,0,0,255,217])));
+const h=rows.map(r=>({slug:r.slug,poster:{...r.historical_poster,sha256:'b'.repeat(64),width:960,height:540},credits:{...r.historical_credits,text:'fixture historic credit'}}));
+const hist={commit:PIN,license:{text:'MIT fixture'},rows:h},commit='1'.repeat(40),treeSha='2'.repeat(40),api='https://api.github.com/repos/lemomo-ai/lemo-opuscar/git/',raw='https://raw.githubusercontent.com/lemomo-ai/lemo-opuscar/'+commit+'/';
+const objects=new Map(),treeRows=[],requests=[];
+const addText=(p,t)=>{const b=Buffer.from(t);treeRows.push({path:p,sha:oid(b),size:b.length,type:'blob',mode:'100644'});objects.set(raw+p,b);};
+for(const p of ['LICENSE','REUSE.toml','LICENSES/CC-BY-4.0.txt'])addText(p,'fixture '+p);
+for(const [i,r] of rows.entries()){if(i!==2)treeRows.push({path:r.historical_poster.path,sha:i===1?'f'.repeat(40):r.historical_poster.oid,size:r.historical_poster.size,type:'blob',mode:'100644'});if(i!==3)addText(r.historical_credits.path,'fixture current credit '+r.slug);}
+const json=b=>Buffer.from(JSON.stringify(b));objects.set(api+'ref/heads/main',json({ref:'refs/heads/main',object:{type:'commit',sha:commit}}));objects.set(api+'commits/'+commit,json({sha:commit,tree:{sha:treeSha}}));objects.set(api+'trees/'+treeSha+'?recursive=1',json({sha:treeSha,truncated:false,tree:treeRows}));
+const get=async(url,cap)=>{requests.push(url);assert(objects.has(url),'Unexpected public URL '+url);const b=objects.get(url);assert(b.length<=cap);return b;};
+const cur=await currentPublisherEvidence(rows,{get});assert.equal(cur.commit,commit);assert.equal(cur.tree_sha,treeSha);assert.equal(cur.rows.length,67);
+assert(requests.every(u=>!u.includes('/poster.jpg')));assert(requests.filter(u=>u.startsWith(raw)).every(u=>u.startsWith(raw)&&(/\/CREDITS$/.test(u)||/LICENSE|REUSE\.toml/.test(u))));
+const rec=reconcilePosters(rows,hist,cur);assert.equal(rec[0].comparison,'same-git-blob');assert.equal(rec[1].comparison,'changed-git-blob');assert.equal(rec[2].comparison,'current-poster-missing');assert.equal(rec[3].credit_comparison,'missing');assert(rec.every(r=>r.display_enabled===false&&r.model_input_enabled===false));
+const report=await collectPosterEvidence('/fixture',{online:true,local:()=>hist,remote:()=>cur});assert.equal(report.comparison_counts['same-git-blob'],65);assert.equal(report.records.length,67);assert.equal(report.publisher.commit,commit);assert(!JSON.stringify(report).includes('data:image'));
+const offline=await collectPosterEvidence('/fixture',{online:false,local:()=>hist,remote:()=>{throw Error('NETWORK MUST NOT BE USED');}});assert.equal(offline.comparison_counts['not-requested'],67);assert.equal(offline.publisher,null);
+assert.throws(()=>reconcilePosters(rows,{...hist,rows:h.slice(1)},cur),/Incomplete/);
+const tamperURL=raw+'REUSE.toml';const old=objects.get(tamperURL);objects.set(tamperURL,Buffer.from('tampered'));await assert.rejects(()=>currentPublisherEvidence(rows,{get}),/blob mismatch/);objects.set(tamperURL,old);
+const treeURL=api+'trees/'+treeSha+'?recursive=1';objects.set(treeURL,json({sha:treeSha,truncated:true,tree:treeRows}));await assert.rejects(()=>currentPublisherEvidence(rows,{get}),/incomplete/);
+objects.set(treeURL,json({sha:treeSha,truncated:false,tree:[...treeRows,treeRows[0]]}));await assert.rejects(()=>currentPublisherEvidence(rows,{get}),/Duplicate/);
+console.log('PASS all 67 poster-specific classifications, separate film/voice/marks review, exact version matching fixture, changed/missing posters, verified exact license/credits bytes, truncated tree/tamper refusal, JPEG metadata, no image downloads, no automatic display or model-input grant, no paid calls or real network.');

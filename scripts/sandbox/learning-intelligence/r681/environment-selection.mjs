@@ -1,0 +1,11 @@
+import {randomUUID} from 'node:crypto';
+export function environmentSlug(value){if(value==null)return null;if(typeof value!=='string'||!(/^[a-z0-9][a-z0-9-]{0,79}$/).test(value))throw Error('Invalid artistic environment');return value;}
+export function requireEnvironment(catalog,value){const slug=environmentSlug(value);if(slug&&!catalog.some(r=>r.slug===slug&&r.state!=='unavailable'))throw Error('Requested artistic environment is unavailable');return slug;}
+export function artisticVersions(t){return [t.artistic_production,...(t.artistic_alternatives??[])].filter(Boolean);}
+export function projectedArtisticTurns(state){return state.turns.flatMap(t=>artisticVersions(t).map(p=>({...t,artistic_production:p})));}
+export function findArtisticVersion(state,project){return projectedArtisticTurns(state).find(t=>t.artistic_production.project_id===project&&t.artistic_production.status==='ready');}
+export function recordEnvironmentChoice(state,turn,slug,{source,delivered=null,request_id}){
+ if(!slug)return;const text='Learner explicitly requested artistic environment '+slug+' for this chapter ('+source+'). '+(delivered===slug?'Requested environment was delivered.':'Delivery of the requested environment was not confirmed.')+' This is a contextual request, not a general artistic preference, understanding, comparison result, or evidence of learning effectiveness.';
+ state.observations.push({id:'environment-'+randomUUID(),topic_id:turn.topic_id,kind:'human_environment_choice',text,compact_index_text:text,conditions:{source:'explicit_environment_choice',fixture:state.mode==='fixture',request_id,requested_environment:slug,delivered_environment:delivered,not_independently_scored:true,not_learning_effectiveness:true,contextual_choice_only:true},teaching_exposure_before_attempt:[],not_human_ground_truth:state.mode==='fixture'});
+}
+export function reimaginationIdentity(source,slug){const m=source.manifest;if(!m||!m.artistic_environment?.slug||m.artistic_environment.slug===slug)throw Error('Choose a different environment from the qualified source');return {source_project_id:source.project_id,source_artifact_sha256:m.artifact_sha256,source_environment:m.artistic_environment.slug,requested_environment:slug};}

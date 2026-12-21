@@ -1,0 +1,33 @@
+// Fixture-only qualification of spatial context and successive discovery questions.
+import assert from 'node:assert/strict';
+import {emptyState} from './pipeline.mjs';
+import {discoveryStep} from './discovery.mjs';
+import {DISCOVERY_VERSION,DISCOVERY_PROMPT} from './discovery-contract.mjs';
+import {createDiscoveryResources} from './discovery-resources.mjs';
+import {fixtureEmbed} from '../r62b/fixture.mjs';
+const resources=createDiscoveryResources();
+const a='anatomy',b='motion',c='math';
+let state=emptyState('spatial-discovery-test','fixture');
+state.topics=[{id:a,title:'Laryngeal anatomy'},{id:b,title:'Motion'},{id:c,title:'Number sense'}];
+const option=(label,ref)=>({label,possible_meaning:'Contextual visual interest',visual:{kind:'image',description:label,artifact_id:ref,cue_id:null,icon:null}});
+const q={prompt:'Which artistic reference makes you more curious?',intention:'Explore context-specific visual interest',hypotheses:['Tentative preference'],focus_topic_ids:[a,b],options:[option('Watercolor','ref:watercolor-starter'),option('Pictogram','ref:pictogram-engine')],executable_scene:null};
+const reply=next_question=>({output:{interpretation:'Fixture only',uncertainty:'high',memory_decisions:[],next_question}});
+const step=async(action,call)=>{const result=await discoveryStep(state,action,{embedFn:fixtureEmbed,resources,call});assert.equal(result.trace.status,'returned',result.trace.error);state=result.state;return result;};
+assert.equal(DISCOVERY_VERSION,'r698c48-investigative-discovery-v1');
+for(const phrase of ['Explore the learner\'s Learning Space together','Discover through experience, not only conversation','ordered camera destinations','do not settle for labels','not as evidence'])assert(DISCOVERY_PROMPT.includes(phrase),phrase);
+await step({kind:'start',view_topic_id:a},async req=>{assert.equal(req.input.current_learning_activity,null);assert.equal(req.input.current_view_topic_id,a);assert.equal(req.input.view_context_not_evidence,true);assert.equal(req.input.topics[0].id,a);assert.equal(req.input.visual_resources.styles.length,67);assert.equal(req.input.allowed_evidence_ids.length,0);return reply(q);});
+const saved=state.discovery.question;
+assert.deepEqual(saved.focus_topic_ids,[a,b]);
+const presentation=saved.options.map(o=>({option_id:o.id,media_id:o.visual.media.id,sha256:o.visual.media.sha256,status:'browser_visible'}));
+await step({kind:'answer',question_id:saved.id,question_sha256:saved.sha256,selection:'a',presentation,view_topic_id:b},async req=>{
+ const recent=req.input.recent_discovery;
+ assert.equal(req.input.current_view_topic_id,b);assert.equal(req.input.view_context_not_evidence,true);
+ const asked=recent.find(x=>x.kind==='question'&&x.question_id===saved.id),answered=recent.find(x=>x.kind==='response'&&x.question_id===saved.id);
+ assert.deepEqual(asked.focus_topic_ids,[a,b]);assert.equal(asked.visual_choices[0].reference,'ref:watercolor-starter');assert.equal(asked.route_not_visit_evidence,true);assert.equal(answered.selection,'a');assert.deepEqual(answered.focus_topic_ids,[a,b]);
+ assert.equal(req.input.current_response.conditions.not_learning_effectiveness,true);assert.equal(req.input.current_response.conditions.discovery_receipt.presentation.length,2);
+ return reply({...q,prompt:'What change would be interesting to explore in the math sphere?',focus_topic_ids:[c],options:[]});
+});
+assert.deepEqual(state.discovery.question.focus_topic_ids,[c]);assert.equal(state.observations.length,1);assert.equal(state.records.length,0);
+const next=state.discovery.question;
+await step({kind:'answer',question_id:next.id,question_sha256:next.sha256,selection:'other',text:'A change in slope',view_topic_id:'invented'},async req=>{assert.equal(req.input.current_view_topic_id,null);assert(!req.input.topics.some(t=>t.id==='invented'));assert(!req.input.allowed_evidence_ids.includes('invented'));return reply(null);});
+assert.equal(state.observations.length,2);assert.equal(state.records.length,0);console.log('PASS A2 validated current view, successive routes, historical visual choices, contextual evidence, invalid view ignored; zero paid calls.');

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import {ArtworkTextures,type ArtworkCatalog,type ArtworkMaterials} from './artwork-textures';
 import { type LearningTopic, type RootEdge } from '@/lib/learning-space-v2/space-core.mjs';
 
-export type CameraCommand={seq:number;kind:'overview'|'select'|'focus'|'unfocus'|'enter'|'exit';topicId?:string};
+export type CameraCommand={seq:number;kind:'overview'|'select'|'focus'|'unfocus'|'enter'|'exit'|'hold';topicId?:string};
 export type SceneQuality='battery'|'balanced'|'original';
 const QUALITY={battery:{dpr:1,stars:2000,segments:24},balanced:{dpr:1.25,stars:4400,segments:48},original:{dpr:1.5,stars:7600,segments:72}} as const;
 type Controls=ElementRef<typeof TrackballControls>;
@@ -89,6 +89,8 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
   if(saved.current&&command.kind!=='enter'&&command.kind!=='exit')saved.current=null;
   if(command.seq!==handled.current){
    handled.current=command.seq;
+   // Manual interruption of discovery leaves the camera at its actual current view.
+   if(command.kind==='hold'){motion.current=null;tether.current=null;preFocus.current=null;controls.staticMoving=false;controls.enabled=true;onDone(command);invalidate();return;}
    // Snapshot the actual current view (including roll, zoom, target), not a planned destination.
    const from=readView(camera,controls);let to:View={...from,position:from.position.clone(),target:from.target.clone(),quaternion:from.quaternion.clone(),up:from.up.clone()};
    let center:THREE.Vector3|null=null;
