@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf-8"><script>
+function renderer(){
+ function helpers(ctx){
+  function scope(f){ctx.save();try{f()}finally{ctx.restore()}}
+  return Object.freeze({
+   ease(u){u=Math.min(1,Math.max(0,u));return u*u*(3-2*u)},
+   camera(x,y,z,f){scope(()=>{ctx.translate(960,540);ctx.scale(z,z);ctx.translate(-x,-y);f()})},
+   layer(depth,pan,f){scope(()=>{ctx.translate(-pan/(1+4*Math.max(0,depth)),0);f()})},
+   glow(x,y,r,color){scope(()=>{const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,'transparent');ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r)})},
+   pixels(w,f){w=Math.min(960,Math.max(32,Math.round(w)));let h=Math.round(w*9/16);const c=new OffscreenCanvas(w,h);f(c.getContext('2d'),w,h);scope(()=>{ctx.imageSmoothingEnabled=false;ctx.drawImage(c,0,0,1920,1080)})}
+  });
+ }
+ function compile(source){
+  const clean=source.trim().replace(/^\x60{3}(?:javascript|js)?\s*/i,'').replace(/\x60{3}\s*$/,'');
+  const full=/^(?:(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*(?:function\s+draw\s*\(|(?:const|let|var)\s+draw\s*=)/.test(clean);
+  const code=full?clean+'\n;return draw(ctx,i,u,t,lines,mw);':clean;
+  return Function('ctx','i','u','t','lines','mw','"use strict";\n'+code);
+ }
+ function inspect(samples){
+  const small=new OffscreenCanvas(96,54),g=small.getContext('2d',{willReadFrequently:true});
+  let visible=0,previous=null,moved=false,blank=[];
+  for(const s of samples){
+   try{
+    ctx.reset();draw(ctx,s.i,s.u,s.t,lines,tools);
+    g.clearRect(0,0,96,54);g.drawImage(canvas,0,0,96,54);
+    const p=g.getImageData(0,0,96,54).data;
+    let variation=0;
+    for(let j=0;j<p.length;j+=4){
+     if(Math.abs(p[j]-p[0])+Math.abs(p[j+1]-p[1])+Math.abs(p[j+2]-p[2])+Math.abs(p[j+3]-p[3])>10)variation++;
+     if(previous&&Math.abs(previous[j]-p[j])+Math.abs(previous[j+1]-p[j+1])+Math.abs(previous[j+2]-p[j+2])+Math.abs(previous[j+3]-p[j+3])>10)moved=true;
+    }
+    if(variation>=3)visible++;else blank.push(s.i+1);
+    previous=p;
+   }catch(e){throw Error('Phrase '+(s.i+1)+': '+String(e.message).slice(0,150))}
+  }
+  if(!visible)throw Error('Every sampled frame was transparent or uniform');
+  return {checked:samples.length,blank,moved};
+ }
+ let draw,canvas,ctx,lines,tools;
+ self.onmessage=({data:d})=>{
+ try{
+ if(d.source){
+ canvas=new OffscreenCanvas(1920,1080);ctx=canvas.getContext('2d');
+ draw=compile(d.source);tools=helpers(ctx);
+ lines=Object.freeze(d.lines);
+ }
+ if(d.samples){const result=inspect(d.samples);postMessage(result);return}
+ ctx.reset();draw(ctx,d.i,d.u,d.t,lines,tools);
+ const frame=canvas.transferToImageBitmap();postMessage(frame,[frame]);
+ }catch(e){postMessage('Drawing failed: '+String(e.message).slice(0,120))}
+ };
+}
+let w,timer;
+function stop(msg){clearTimeout(timer);w?.terminate();w=null;if(msg)parent.postMessage(msg,'*')}
+onmessage=e=>{
+ if(e.source!==parent)return;
+ const d=e.data;
+ if(d.stop)return stop();
+ if(d.source){
+ stop();
+ const url=URL.createObjectURL(new Blob(['('+renderer.toString()+')()'],{type:'text/javascript'}));
+ w=new Worker(url);URL.revokeObjectURL(url);
+ w.onmessage=({data:f})=>{clearTimeout(timer);
+ if(d.samples&&Number.isInteger(f?.checked)&&Array.isArray(f.blank)){
+ parent.postMessage({checked:f.checked,blank:f.blank.filter(Number.isInteger).slice(0,400),moved:!!f.moved},'*');stop();return}
+ if(f instanceof ImageBitmap&&f.width===1920&&f.height===1080)parent.postMessage(f,'*',[f]);else stop(typeof f==='string'?f.slice(0,140):'Invalid scene')};
+ w.onerror=()=>stop('Scene worker failed');
+ }
+ if(!w)return;
+ timer=setTimeout(()=>stop('Scene exceeded frame budget'),d.samples?25000:4000);w.postMessage(d);
+};
+parent.postMessage('ready','*');
+</script>

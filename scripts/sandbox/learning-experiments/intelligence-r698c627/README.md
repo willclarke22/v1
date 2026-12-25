@@ -1,0 +1,16 @@
+# MyWay R698c.6.27 • Intent lab
+Close MyWay apps for installation. From the project root run the Apply script. This installs a separate private folder under .myway-patch-backups/intelligence-r698c627. No runtime or earlier run edits. To retire the lab, archive that folder including any results.
+
+## Study protocol
+Run-MyWay-R698c627.ps1 defaults to offline checks. For a paid round specify -Turn t0019 -AuthorizeUSD 0.80. Add -Repeats 2 with -AuthorizeUSD 1.60 for two rounds together (up to three rounds supported). Each invocation starts over. Avoid concurrent launches. Using the configured provider sends question and applicable context including your goal in G. The local estimate checks repository prices and cannot guarantee billing. No automatic retries. On failure check provider usage and the private partial run before retrying. Review.html can be reopened without rerunning. Browser storage is best effort. Download the JSON before closing. Keep requests and personal results private.
+
+Rate the explanations first. Then rate the separately shuffled goal descriptions. Neither block reveals condition names until both are locked. The HTML contains the answer key, so avoid inspecting source. Scores measure preference, not accuracy. Compare within question and round. Use understood intent as primary, total /25 as secondary. Inspect notes and disagreements across repeats before choosing an approach. Explicit goals can be recognizable.
+
+A is the current message alone. B adds prior dialogue. C adds a curiosity instruction to B. D uses earlier learner words without the assistant reply. E adds a fallible assessment to B and invites reconsideration. F uses a separate one-sentence goal prediction with B to inform teaching. G adds the stated goal to B. Each has a separate intent request, only F feeds that prediction to teaching. Other predictions are independent samples, not explanations of how answers arose. G measures the benefit of explicit information. B and F use identical goal prediction prompts as independent replicates. Same GPT-6.2 Sol high settings throughout, up to 2000 completion tokens for goals and 6000 for lessons. The two historical goals come from prior reviews. No subsequent ratings or preferred answers are sent.
+
+## Fresh questions
+Before seeing answers, save UTF-8 JSON outside the repository, for example in Downloads. Replace the values below with a new question and your own goal.
+```json
+{"question":"Your question","goal":"Your private benchmark shared with G","previousQuestion":"Earlier learner message","previousAnswer":"Earlier spoken reply"}
+```
+Use -Turn fresh -CaseFile "$env:USERPROFILE\Downloads\fresh.json" -AuthorizeUSD 0.80. Both previous fields can be omitted together. Optional observation is a verbatim earlier learner quote for D. Optional brief is a string containing a genuine pre-existing assessment for E. Leave it out unless available. Never include the target goal in those fields. Each field is limited to 4000 characters. B requires history, D requires earlier words and E requires a brief. The first historical question t0018 therefore runs A,C,E,F,G. Fresh questions test transfer, including different subjects. New data may need a different reservation, shown before any call.

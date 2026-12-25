@@ -1,4 +1,5 @@
 // Reviewed artistic packages. No upstream execution, provider, or access to learner state.
+import {direction} from './myway-direction.mjs';
 import path from 'node:path';
 import {loadProductionLibrary} from './production-library.mjs';
 import {SIGNAL_DESK_SLUG,SIGNAL_DESK_NAME,isSignalDeskPackage} from './signal-desk.mjs';
@@ -17,9 +18,9 @@ export function createProductionAccess({root,renderer,loader=loadProductionLibra
  const {data,lib}=loader(),dir=path.join(root,'.myway-patch-backups','artistic-production-v1');const rows=new Map(),identity=JSON.stringify(renderer.identity);
  for(const s of data.styles){const original=s.slug===SIGNAL_DESK_SLUG,rights=rightsDecision(s.slug,original?'local_original_engine_research':'local_historical_engine_research',{privateResearch:true});const candidate=rights.allowed?resolve(s.slug,lib):null;const b=original&&!isSignalDeskPackage(candidate)?null:candidate;let receipt=b&&receiptFor(dir,s.slug,b);if(receipt?.renderer_identity!==identity)receipt=null;
  const available=rights.allowed&&!!b&&!!renderer.available&&!!renderer.identity;rows.set(s.slug,{s,b,receipt,available});}
- const catalog=()=>[...rows.values()].map(({s,b,receipt,available})=>({slug:s.slug,name:s.slug===SIGNAL_DESK_SLUG?SIGNAL_DESK_NAME:s.name,category:s.category,uses:s.slug===SIGNAL_DESK_SLUG?['interactive instruments','causal diagrams','animated processes','screen-based explanation']:s.uses,origin:s.slug===SIGNAL_DESK_SLUG?'myway-original':'historical-reviewed',capability:brief(b?.description,220),state:!available?'unavailable':receipt?'qualified':b.demonstrated?'demonstrated / preflight required':'prepared / preflight required'}));
+ const catalog=()=>[...rows.values()].map(({s,b,receipt,available})=>({slug:s.slug,name:s.slug===SIGNAL_DESK_SLUG?SIGNAL_DESK_NAME:s.name,category:s.category,uses:s.slug===SIGNAL_DESK_SLUG?['interactive instruments','causal diagrams','animated processes','screen-based explanation']:s.uses,origin:s.slug===SIGNAL_DESK_SLUG?'myway-original':'historical-reviewed',capability:brief((available&&direction(s.slug)?.cue)||b?.description,220),state:!available?'unavailable':receipt?'qualified':b.demonstrated?'demonstrated / preflight required':'prepared / preflight required'}));
  function select(slug){const r=rows.get(slug);if(!r?.available)throw Error('No reviewed environment for this style');const {s,b,receipt}=r;if(!b.order.includes('original-film.js'))throw Error('Starter has no editable film entry');screen(sourceFor(b),b.duration);const engineNames=b.order.filter(n=>n.endsWith('.js')&&n!=='original-film.js');
- const stage=b.order.filter(n=>n.endsWith('.html'));const guide=slug===SIGNAL_DESK_SLUG?b.guide:productionSeparationGuide(slug,lib.files?.[`styles/${slug}/STYLE.md`]?.text??'');
+ const stage=b.order.filter(n=>n.endsWith('.html'));const guide=direction(slug)?.guide??(slug===SIGNAL_DESK_SLUG?b.guide:productionSeparationGuide(slug,lib.files?.[`styles/${slug}/STYLE.md`]?.text??''));
  let image=null,reference=null;
  if(receipt){image=readLocal(dir,slug+'-'+receipt.sheet_sha256+'.jpg',700000);if(!image||digest(image)!==receipt.sheet_sha256)throw Error('Qualification sheet changed');reference={kind:'locally qualified calibration',times:receipt.render.times,sha256:receipt.sheet_sha256};}
  // No historical landscape/poster overrides: only the exact current package receipt or fresh renderer preflight supplies a production reference.

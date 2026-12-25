@@ -1,0 +1,75 @@
+{
+  "films": [
+    {
+      "file": "MyWay_R698c614_Blueprint.mp4",
+      "sha256": "1516fe328348e49341022f4579164301af6988cd77599e957967b5e890209fdb",
+      "frames": 864,
+      "fps": 24,
+      "seconds": 36,
+      "distinct_adjacent_half_second_samples": 71,
+      "seek_matches": 4,
+      "candidate_slug": "blueprint",
+      "guide": "Use precise linework and a shared axis to explain how parts fit. Check that each moving part can be followed through reassembly.",
+      "entry": "blueprint/plan.cpp",
+      "audio_master": "blueprint.wav",
+      "public_approval": false
+    },
+    {
+      "file": "MyWay_R698c615_Pixel_Grove.mp4",
+      "sha256": "ce9135c483a78a5f8b213494e1ab4c99407d8c2b5a2360f2ad4712983a1dea6a",
+      "frames": 576,
+      "fps": 24,
+      "seconds": 24,
+      "distinct_adjacent_half_second_samples": 47,
+      "seek_matches": 4,
+      "candidate_slug": "hd-2d",
+      "guide": "Use layered terrain for growth and time. Check root contact and canopy depth during the camera move.",
+      "entry": "hd-2d/blossom.cpp",
+      "audio_master": "hd-2d.wav",
+      "public_approval": false
+    },
+    {
+      "file": "MyWay_R698c619_Newsreel.mp4",
+      "sha256": "34d8d604fa97e4a0bde4a840553705f2e0b4d09cdde40707c69f27e6b5a8eda4",
+      "frames": 864,
+      "fps": 24,
+      "seconds": 36,
+      "distinct_adjacent_half_second_samples": 71,
+      "seek_matches": 4,
+      "candidate_slug": "newsreel",
+      "guide": "Use a human viewpoint for mechanical events. Check the wave, bridge clearance and reunion in sequence.",
+      "entry": "newsreel/news.cpp",
+      "audio_master": "newsreel.wav",
+      "public_approval": false
+    },
+    {
+      "file": "MyWay_R698c620_Impasto.mp4",
+      "sha256": "c78f9f2decd889ec45cc255828b1e7e5059f7a7839236b8fdf8918086ff65b88",
+      "frames": 864,
+      "fps": 24,
+      "seconds": 36,
+      "distinct_adjacent_half_second_samples": 71,
+      "seek_matches": 4,
+      "candidate_slug": "impasto",
+      "guide": "Use gestural paint for wind and force. Check the kite grip, handoff and line tension at 22\u201331 seconds.",
+      "entry": "impasto/oil.cpp",
+      "audio_master": "impasto.wav",
+      "public_approval": false
+    }
+  ],
+  "media": {
+    "MyWay_R698c615_Pixel_Grove.mp4": "ce9135c483a78a5f8b213494e1ab4c99407d8c2b5a2360f2ad4712983a1dea6a",
+    "checks.json": "6dd09857846ed244035796974d6703a466c36d44aa773fd1d22b1f692e9bdbfb",
+    "MyWay_R698c620_Impasto.mp4": "c78f9f2decd889ec45cc255828b1e7e5059f7a7839236b8fdf8918086ff65b88",
+    "blueprint.wav": "a9d66d3e40d4cfb25fb5a06cfc6af77e06f16f43a402c6a96b93397f84372837",
+    "MyWay_R698c614_Blueprint.jpg": "537b6dc97e14fe9910c930b33359ea1243c93cff5eb812888a58ccca442cbdf5",
+    "MyWay_R698c614_Blueprint.mp4": "1516fe328348e49341022f4579164301af6988cd77599e957967b5e890209fdb",
+    "MyWay_R698c615_Pixel_Grove.jpg": "21b8ac1181ad4365b2597229d30029a9cf04bb751613efe79cb8ba49a1ee465b",
+    "MyWay_R698c620_Impasto.jpg": "4ce99ab4e40050466992b11646ec464b089ca424ceb719052e9b9f6dff6bbf1b",
+    "hd-2d.wav": "42916c0f195142f9d8607b071287d758439f71bc1666ba957ce8718896e77761",
+    "MyWay_R698c619_Newsreel.mp4": "34d8d604fa97e4a0bde4a840553705f2e0b4d09cdde40707c69f27e6b5a8eda4",
+    "impasto.wav": "1d5418b0c2ba8ea9a041129b649166b14ab13ba0e076be604e2f483146560842",
+    "newsreel.wav": "4128bd56a31dddf613e4b96bca54a3131a9109dce3df78a82e17bcf4f912edca",
+    "MyWay_R698c619_Newsreel.jpg": "1c709992f404cf6560b710047199119a7fa97f5226fc616dfa89cc71d482c9fa"
+  }
+}

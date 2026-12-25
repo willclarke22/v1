@@ -1,4 +1,5 @@
 // Local replay and opt-in live learning host. Saved journeys remain read-only.
+import {pilotMedia} from './pilot-media.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -71,6 +72,13 @@ export function createReplayServer({dir=folder,port=LOCAL_PORTS.replay,registry=
     const reply=(code,j)=>send(code,'application/json',JSON.stringify(j),cors);if(req.method==='OPTIONS')return send(204,'text/plain','',cors);
     if(!live)return reply(200,{enabled:false});const action=p.slice(6);
     try{if(req.method==='GET'&&action==='status')return reply(200,await live.status());
+     if(action==='pilot-poster'||action==='pilot-movie'){
+      if(req.method!=='GET'||process.env.MYWAY_R698B3_ARTISTIC!=='1'||!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Private preview unavailable'});
+      try{
+       const data=await pilotMedia(root,url.searchParams.get('slug'),action==='pilot-movie');
+       return send(200,action==='pilot-movie'?'video/mp4':'image/jpeg',data,{...cors,'Content-Length':data.length});
+      }catch{return reply(404,{error:'Local film unavailable'});}
+     }
      if(req.method==='GET'&&['artwork-catalog','artwork-texture'].includes(action)){if(!live.validToken(req.headers['x-myway-live-token']))return reply(403,{error:'Live request refused'});refreshLive();refreshArtwork();const current=[...entries.values()],preview=live.artworkBusy?.()?readArtworkPreview(artworkDir):null;if(action==='artwork-catalog'){
       // Resume interrupted, accepted cinematic publications only when this
       // authenticated live catalog is read and production/export is idle.

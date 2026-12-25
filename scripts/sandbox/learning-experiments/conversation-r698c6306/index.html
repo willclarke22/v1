@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MyWay • Conversation first</title><link rel="stylesheet" href="/app.css">
+<header><b>MyWay</b><a href="/production-library" target="_blank" rel="noopener">Artistic Production Library ↗</a><strong>Conversation first</strong><small>PRIVATE LAB　 /　 6.30.5</small></header>
+<main><section><div class="row"><label>Conversation<select id="teacher"></select></label><button id="clear">New chat</button></div>
+<div class="row"><label>Reasoning<select id="talkEffort"><option value="low">Low</option><option value="medium">Medium</option><option value="high" selected>High</option></select></label><label>Completion tokens<select id="talkLimit"><option value="4000">4,000</option><option value="6000">6,000</option><option value="8000" selected>8,000</option><option value="12000">12,000</option><option value="16000">16,000</option><option value="24000">24,000</option><option value="32000">32,000</option></select></label></div><div id="thread" aria-live="polite"><h1>What are you<br>trying to understand?</h1><p>Explore an idea together. If a question needs clarification, the film waits for your reply.</p></div>
+<textarea id="question" rows="4" maxlength="8000" placeholder="Start with what feels unclear…" aria-label="Your message"></textarea>
+<div class="row"><label><input id="auto" type="checkbox" checked> Visualize answers</label><label>USD limit <input id="cap" type="number" min=".01" max="5" step=".01" value="0.50"></label></div>
+<button id="send" class="primary" disabled>Send</button><p id="status" role="status">Connecting…</p>
+<details><summary>Use an existing answer</summary><p>Paste the answer alone to reuse it for visual comparisons. This leaves the conversation unchanged.</p><textarea id="paste" rows="4" maxlength="24000" aria-label="Existing answer"></textarea><button id="freeze" disabled>Use this answer · free</button></details>
+<details><summary>Prompts &amp; privacy</summary><p id="prompts"></p><p>The conversation model sees this chat. The visual model sees phrases and style plus any selected guide, helper descriptions and approved images. No other learner memory is loaded. Local voice files and cost records remain on this PC. A limit checks estimated cost per action.</p></details></section>
+<section><div class="row"><label>Visual interpreter<select id="artist"></select></label><label>MyWay voice<select id="voice"></select></label><label>Style<select id="style"></select></label></div>
+<div class="row"><label>Reasoning<select id="paintEffort"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></label><label>Completion tokens<select id="paintLimit"><option value="4000">4,000</option><option value="6000">6,000</option><option value="8000">8,000</option><option value="12000">12,000</option><option value="16000">16,000</option><option value="24000">24,000</option><option value="32000" selected>32,000</option></select></label></div><details open><summary>Visual reference study</summary>
+<div class="row"><label>Reference material<select id="mode"><option value="sheet" selected>I / J · HD-2D style sheet</option><option value="text">A / B · Text only</option><option value="frames">C / D · Four frames</option><option value="guide">E / F · Frames + full guide</option><option value="tools">G / H · Frames + camera tools</option></select></label>
+<button id="pin" disabled>Lock comparison</button></div>
+<p id="match">Use one answer, then lock the style, voice, effort and token limit. Switch visual model or reference material between runs.</p>
+<div id="stills" class="row"></div><p id="consent"></p>
+</details>
+<div id="screen"><canvas width="1920" height="1080" id="picture"></canvas><div id="empty">Your explanation will play here</div></div>
+<p id="caption"></p>
+<div class="row"><button id="play" disabled>Play</button><input id="seek" aria-label="Playhead" type="range" min="0" max="1" step=".01" value="0"><small id="clock">0:00</small><select id="speed" aria-label="Speed"><option>.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select><button id="full">Expand</button></div>
+<p id="film" role="status"></p><div class="row"><button id="again" disabled>Visualize saved answer</button><button id="export">Export evidence</button></div>
+<details open><summary>Local replay &amp; comparison</summary>
+<p>Open your own MyWay export to check a film without model calls. The last film in the file opens first. Voice uses the selected local engine.</p>
+<input type="file" id="import" accept=".json" aria-label="Select MyWay export" disabled>
+<div class="row"><label>Saved takes<select id="takes"></select></label><button id="replay" disabled>Replay locally</button></div>
+<p id="report" role="status"></p>
+<div id="ratings" class="row"></div>
+<textarea id="notes" rows="2" placeholder="What worked, what felt static, or where did the narration and action diverge?" aria-label="Take notes"></textarea>
+</details>
+<details open><summary>Generation statistics</summary><small id="cost">No requests yet</small><div id="records"></div></details>
+<details><summary>Phrase timeline</summary><div id="lines"></div></details>
+</section></main><iframe hidden sandbox="allow-scripts" id="stage" title="Isolated drawing worker"></iframe><script type="module" src="/app.js"></script></html>

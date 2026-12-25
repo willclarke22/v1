@@ -1,0 +1,21 @@
+{
+ "$schema":"https://json-schema.org/draft/2020-12/schema",
+ "title":"MyWay staged rights record (prototype only)",
+ "type":"object",
+ "required":["asset_id","sha256","status","provenance","origin","license_id","license_evidence_sha256","parents","decisions"],
+ "properties":{
+  "asset_id":{"type":"string","minLength":1,"maxLength":256},
+  "sha256":{"$ref":"#/$defs/hash"},
+  "status":{"enum":["unreviewed","evidence-collected","reviewed","restricted","superseded","suspended","disputed","rejected"]},
+  "provenance":{"type":"string","minLength":1,"maxLength":256},
+  "origin":{"type":"string","minLength":1,"maxLength":256},
+  "license_id":{"type":"string","minLength":1,"maxLength":256},
+  "license_evidence_sha256":{"$ref":"#/$defs/hash"},
+  "parents":{"type":"array","maxItems":100,"items":{"type":"object","required":["asset_id","sha256","transformation"],"properties":{"asset_id":{"type":"string","minLength":1},"sha256":{"$ref":"#/$defs/hash"},"transformation":{"type":"string","minLength":1}}}},
+  "decisions":{"type":"object","propertyNames":{"enum":["private_research","reference_display","model_input","modify","local_generation","commercial_generation","public_preview_stream","raw_browser_asset","public_download_export","commercial_distribution","shared_reuse","training"]},"additionalProperties":{"$ref":"#/$defs/decision"}}
+ },
+ "$defs":{
+  "hash":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+  "decision":{"type":"object","required":["status","reviewer","basis","evidence_sha256","reviewed_at","expires_at","territories","purposes"],"properties":{"status":{"enum":["approved","unresolved","restricted","rejected","suspended"]},"reviewer":{"type":"string","minLength":1},"basis":{"type":"string","minLength":1},"evidence_sha256":{"$ref":"#/$defs/hash"},"reviewed_at":{"type":"string","format":"date-time"},"expires_at":{"type":"string","format":"date-time"},"territories":{"type":"array","items":{"type":"string"},"minItems":1},"purposes":{"type":"array","items":{"type":"string"},"minItems":1}}}
+ }
+}

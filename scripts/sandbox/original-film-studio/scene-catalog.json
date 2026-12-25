@@ -1,0 +1,39 @@
+{
+  "schema": "myway-original-film-catalog-v1",
+  "scenes": [
+    {
+      "slug": "kinetic-fixture",
+      "title": "Kinetic optics \u2014 technical fixture",
+      "kind": "technical-fixture",
+      "duration_seconds": 4,
+      "fps": 24,
+      "width": 1920,
+      "height": 1080,
+      "hero_frame": 48,
+      "source": "scenes/kinetic-fixture.js",
+      "source_sha256": "b727e54f0fea6f25806beedaeec14aeea229fbcc8d06052fdf96e8d7b5132234",
+      "authorship": "Independently authored MyWay procedural technical fixture; not a finished demo",
+      "asset_inputs": [],
+      "audio": "none",
+      "release_scope": "private-research-evidence-only",
+      "backend": "canvas-js"
+    },
+    {
+      "slug": "raster-fixture",
+      "title": "Kinetic optics \u2014 native raster fixture",
+      "kind": "technical-fixture",
+      "duration_seconds": 4,
+      "fps": 24,
+      "width": 1920,
+      "height": 1080,
+      "hero_frame": 48,
+      "source": "scenes/raster-fixture.py",
+      "source_sha256": "8e859a304360b89ac395854665c9a1b64ca1208065cd3989a1907f2c890fb91b",
+      "authorship": "Independently authored MyWay procedural technical fixture; not a finished demo",
+      "asset_inputs": [],
+      "audio": "none",
+      "release_scope": "private-research-evidence-only",
+      "backend": "pillow-python"
+    }
+  ]
+}

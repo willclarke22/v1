@@ -1,0 +1,68 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>MyWay · Blind reading</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3ed;color:#192f33;font:16px/1.6 system-ui}main{max-width:900px;padding:36px 5%;margin:auto}header{display:flex;justify-content:space-between;color:#22675e;font-size:12px;letter-spacing:.12em;font-weight:700}h1,h2{font:normal 34px Georgia;margin:20px 0}blockquote{font:22px/1.45 Georgia;margin:20px 0;border-left:3px solid #db8547;padding-left:18px}article,aside{padding:clamp(18px,4vw,40px);background:#fff;border-radius:14px;margin:18px 0}button,select,textarea{font:inherit;color:inherit;padding:9px 13px;border:1px solid #b3c7c1;border-radius:8px;background:white}button{cursor:pointer}button:hover,button.active{background:#d8eae3}button:disabled{opacity:.48;cursor:default}.primary{background:#125449;color:white}.primary:hover{background:#247260}nav,footer{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}label{display:flex;justify-content:space-between;gap:14px;align-items:center;border-top:1px solid #e9e9e9;padding:9px 0}textarea{width:100%}.copy{white-space:pre-wrap;overflow-wrap:anywhere;font:19px/1.65 Georgia;color:#202d30}small,summary{color:#496968}details{margin:14px 0}summary{cursor:pointer}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:9px 6px;border-bottom:1px solid #cdd9d5;text-align:left}aside{overflow:auto}
+</style>
+<main><header><span>MYWAY　/　RESEARCH 28</span><span id="count"></span></header>
+<h1>Which explanation made it click?</h1><blockquote id="question"></blockquote>
+<details id="prior"><summary>Previous lesson transcript</summary><p id="context"></p></details>
+<label for="aim">What did you most want to understand?</label><textarea id="aim" rows="2" placeholder="Write your own goal before seeing the answers. Saved in your private export only."></textarea>
+<button id="begin" class="primary">Start blind review</button>
+<section id="panel" hidden><nav id="tabs"></nav><article><div class="copy" id="answer"></div></article>
+<small>1 = missed it　·　3 = partly　·　5 = excellent. Judge the explanation independently of length.</small>
+<div id="ratings"></div><textarea id="notes" placeholder="Where did it click, or where did it lose you?"></textarea><footer><button id="next">Next response →</button><button id="reveal" class="primary" disabled>Lock ratings & reveal</button></footer>
+<small id="status"></small></section><section id="results" hidden><aside id="pairs"></aside><aside id="table"></aside><h2>Historical response</h2><article class="copy" id="original"></article><textarea id="reflection" placeholder="Which idea changed your understanding? Where did the thread break?"></textarea><button class="primary" id="save">Download evidence JSON</button><p><small>Includes the question, goal, responses, ratings, notes, transcript and usage. Review before sharing. No API keys or full request logs are included.</small></p></section></main>
+<script>
+const d=/*DATA*/null;
+const el=id=>document.getElementById(id),criteria=['Understood my intent','Explained why','Built the ideas in order','Anticipated my next question','Made me want to continue','Made something click','Each idea followed naturally'],key='myway28-'+d.run;
+let state={aim:'',votes:d.answers.map(()=>({scores:[],notes:''})),locked:false,index:0,reflection:''};
+try{state=JSON.parse(localStorage.getItem(key))||state}catch{}
+function persist(){try{localStorage.setItem(key,JSON.stringify(state));el('status').textContent='Saved in this browser. Download the final review before moving this file.'}catch{el('status').textContent='Browser storage unavailable. Keep this page open until export.'}}
+el('question').textContent=d.question;el('prior').hidden=!d.previous;el('context').textContent=d.previous||'';el('aim').value=state.aim;
+const complete=v=>criteria.every((_,j)=>v.scores[j]>=1&&v.scores[j]<=5);
+function draw(){
+ const i=state.index,v=state.votes[i];el('tabs').replaceChildren();
+ el('count').textContent=state.votes.filter(complete).length+' / '+d.answers.length+' RATED';
+ d.answers.forEach((a,j)=>{const b=document.createElement('button');b.textContent=(j+1)+(complete(state.votes[j])?' ✓':'');b.className=i===j?'active':'';b.onclick=()=>{state.index=j;draw();persist()};el('tabs').append(b)});
+ el('answer').textContent=d.answers[i].answer;el('ratings').replaceChildren();
+ criteria.forEach((c,j)=>{const l=document.createElement('label'),s=document.createElement('select');l.textContent=c;
+ for(const n of ['—',1,2,3,4,5])s.add(new Option(n,n));s.value=v.scores[j]||'—';s.disabled=state.locked;s.onchange=()=>{v.scores[j]=Number(s.value)||0;persist();draw()};l.append(s);el('ratings').append(l)});
+ el('notes').value=v.notes;el('notes').disabled=state.locked;el('notes').oninput=e=>{v.notes=e.target.value;persist()};
+ el('reveal').disabled=state.locked||!state.votes.every(complete);
+}
+function result(){
+ el('results').hidden=false;el('original').textContent=d.baseline||'No historical response supplied.';el('reflection').value=state.reflection;
+ const t=document.createElement('table');el('table').replaceChildren(t);
+ function row(arr){const r=t.insertRow();for(const x of arr)r.insertCell().textContent=x}
+
+ row(['#','Condition','Round','Intent','Why','Order','Next','More','Click','Flow','Core /25','All /35','Time','Est. USD']);
+ const sum=v=>v.reduce((a,b)=>a+b,0);
+ const records=d.answers.map((a,i)=>{
+  const v=state.votes[i].scores,core=sum(v.slice(0,5));
+  row([i+1,a.code+' · '+a.label,a.trial,...v,core,sum(v),(a.elapsed/1000).toFixed(1)+'s',a.usd.toFixed(4)]);
+  return {...a,core,click:v[5],flow:v[6],all:sum(v)};
+ });
+ const p=document.createElement('table');
+ el('pairs').replaceChildren('Average scores by approach. Positive differences favor including the prior reply.',p);
+ function line(xs){const r=p.insertRow();for(const x of xs)r.insertCell().textContent=x}
+ line(['Approach','Learner only /25','With reply /25','Δ core','Δ click','Δ flow']);
+ const methods=[...new Set(records.map(r=>r.method))].sort();
+ state.summary=[...methods,'Overall'].map(m=>{
+  const rows=records.filter(r=>m==='Overall'||r.method===m);
+  function mean(h,key){const group=rows.filter(r=>r.history===h);return sum(group.map(r=>r[key]))/group.length}
+  const delta=k=>mean(true,k)-mean(false,k);
+  const values=[mean(false,'core'),mean(true,'core'),delta('core'),delta('click'),delta('flow')];
+  line([m,...values.map(x=>x.toFixed(2))]);
+  return {method:m,learnerCore:values[0],historyCore:values[1],coreChange:values[2],clickChange:values[3],flowChange:values[4]};
+ });
+ el('table').append('Total estimate $'+d.total.toFixed(5)+' • '+d.repeats+' round(s). Select a number above to reread. Differences describe this run only.');
+ persist();
+}
+el('begin').onclick=()=>{if(!el('aim').value.trim()){el('aim').focus();return}state.aim=el('aim').value;el('aim').readOnly=true;el('begin').hidden=true;el('panel').hidden=false;persist();draw();if(state.locked)result()};
+el('next').onclick=()=>{state.index=(state.index+1)%d.answers.length;draw();persist();el('tabs').scrollIntoView()};
+el('reveal').onclick=()=>{if(state.locked||!state.votes.every(complete))return;state.locked=true;persist();draw();result();el('results').scrollIntoView()};
+el('reflection').oninput=e=>{state.reflection=e.target.value;persist()};
+el('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({...d,criteria,state},null,2)],{type:'application/json'}));a.download='MyWay-28-'+d.id+'-'+d.run+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+if(state.aim)el('begin').click()
+</script></html>

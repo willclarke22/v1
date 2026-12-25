@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {filmTitle,FilmDialog,FilmPoster} from './pilot-film';
 import styles from './space.module.css';
 type PublishedDemo={slug:string;url:string;credit:string;repository:string;license:string;credits:string;voice_excluded:boolean;mode:'published-link'};
 type PosterAttribution={credit:string;title:string;copyright:string;source:string;repository:string;license:string;credits:string;changes:string;notice:string;third_party?:{text:string;url:string}[]};
@@ -10,6 +11,7 @@ function Poster({row,original}:{row:EnvironmentRow;original?:string|null}){
  return <div className={styles.environmentPoster}>{display?<img src={display} alt="" decoding="async"/>:<span aria-hidden="true">◇</span>}</div>;
 }
 function publishedDemo(row:EnvironmentRow){
+ if(filmTitle(row.slug))return null;
  const d=row.demo,repo='https://github.com/lemomo-ai/lemo-opuscar';
  return d&&d.mode==='published-link'&&d.slug===row.slug&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(row.slug)&&d.url==='https://lemomo-ai.github.io/lemo-opuscar/styles/'+row.slug+'/'&&d.repository===repo&&d.license===repo+'/blob/main/LICENSE'&&d.credits===repo+'/blob/main/styles/'+row.slug+'/demo/CREDITS'&&typeof d.credit==='string'&&typeof d.voice_excluded==='boolean'?d:null;
 }
@@ -18,7 +20,7 @@ function reviewedAttribution(row:EnvironmentRow){
  const a=row.poster_attribution,repo='https://github.com/lemomo-ai/lemo-opuscar',pin='439b98af08b04400f8fd8a8dd19cd773c0c96532';
  return row.poster_kind==='reviewed-original'&&a&&a.repository===repo&&a.license==='https://creativecommons.org/licenses/by/4.0/'&&a.source===repo+'/blob/'+pin+'/styles/'+row.slug+'/poster.jpg'&&a.credits===repo+'/blob/'+pin+'/styles/'+row.slug+'/demo/CREDITS'?a:null;
 }
-export default function EnvironmentPanel({rows,loading,error,selected,onSelect,exclude,disabled,loadDemoPoster}:{rows:EnvironmentRow[];loadDemoPoster:(slug:string)=>Promise<string>;loading:boolean;error:string;selected:string|null;onSelect:(slug:string)=>void;exclude?:string|null;disabled?:boolean}){
+export default function EnvironmentPanel({pilotToken,rows,loading,error,selected,onSelect,exclude,disabled,loadDemoPoster}:{pilotToken?:string;rows:EnvironmentRow[];loadDemoPoster:(slug:string)=>Promise<string>;loading:boolean;error:string;selected:string|null;onSelect:(slug:string)=>void;exclude?:string|null;disabled?:boolean}){
  const [query,setQuery]=useState(''),[demoSlug,setDemoSlug]=useState<string|null>(null);
  const dialogRef=useRef<HTMLDialogElement>(null);
  const [fullPoster,setFullPoster]=useState<{slug:string;src:string|null;status:'ready'|'unavailable'}|null>(null);
@@ -33,17 +35,18 @@ export default function EnvironmentPanel({rows,loading,error,selected,onSelect,e
  },[demoSlug,demo,loadDemoPoster]);
  const currentFull=fullPoster&&fullPoster.slug===demoSlug?fullPoster:null;
  const closeDemo=()=>{dialogRef.current?.close();setDemoSlug(null);};
- const filtered=rows.filter(r=>(r.name+' '+r.slug+' '+r.category).toLowerCase().includes(query.trim().toLowerCase()));
+ const filtered=rows.filter(r=>(r.name+' '+(filmTitle(r.slug)??'')+' '+r.slug+' '+r.category).toLowerCase().includes(query.trim().toLowerCase()));
  return <section className={styles.environmentPanel} aria-label="Artistic environments">
  <div className={styles.sectionTitle}><h2>Environments</h2><span>{rows.length}</span></div>
  <input aria-label="Search artistic environments" placeholder="Search environments…" value={query} onChange={e=>setQuery(e.target.value)}/>
  {loading?<p role="status">Loading environments…</p>:error?<p role="alert">{error}</p>:!filtered.length?<p>No matching environments.</p>:null}
  <div className={styles.environmentList}>{filtered.map(r=>{
- const d=publishedDemo(r),a=reviewedAttribution(r);
+ const local=filmTitle(r.slug),d=local||publishedDemo(r),a=local?null:reviewedAttribution(r);
  return <div key={r.slug} className={styles.environmentRow} onContextMenu={e=>{if(!d)return;e.preventDefault();e.stopPropagation();setDemoSlug(r.slug);}}>
- <button type="button" className={styles.environmentSelect} aria-pressed={selected===r.slug} disabled={disabled||r.state==='unavailable'||r.slug===exclude} onClick={()=>onSelect(r.slug)} onKeyDown={e=>{if(d&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();setDemoSlug(r.slug);}}} title={d?r.capability+' · Right-click to preview demo':r.capability}><Poster row={r}/><span><strong>{r.name}</strong><small>{r.slug===exclude?'Current environment':r.state==='unavailable'?'Unavailable':r.category}</small>{a&&<small title={a.credit}>{r.slug==='memphis-diorama'?'EianLu · LemoLab':r.slug==='crayon-world'?'2nd1st · LemoLab':'LemoLab'} · {a.third_party?.length?'Source credits':'CC BY 4.0'}</small>}</span></button>
- {d&&<button type="button" className={styles.environmentDemoTrigger} aria-label={'Preview '+r.name+' demo'} aria-haspopup="dialog" title="Preview published demo" onClick={()=>setDemoSlug(r.slug)}><span aria-hidden="true">▷</span></button>}
+ <button type="button" className={styles.environmentSelect} aria-pressed={selected===r.slug} disabled={disabled||r.state==='unavailable'||r.slug===exclude} onClick={()=>onSelect(r.slug)} onKeyDown={e=>{if(d&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();setDemoSlug(r.slug);}}} title={d?r.capability+' · Right-click to preview demo':r.capability}>{local?<FilmPoster slug={r.slug} token={pilotToken}/>:<Poster row={r}/>}<span><strong>{r.name}</strong>{local&&<small>MyWay · {local}</small>}<small>{r.slug===exclude?'Current environment':r.state==='unavailable'?'Unavailable':r.category}</small>{a&&<small title={a.credit}>{r.slug==='memphis-diorama'?'EianLu · LemoLab':r.slug==='crayon-world'?'2nd1st · LemoLab':'LemoLab'} · {a.third_party?.length?'Source credits':'CC BY 4.0'}</small>}</span></button>
+ {d&&<button type="button" className={styles.environmentDemoTrigger} aria-label={'Preview '+r.name+' demo'} aria-haspopup="dialog" title={local?"Preview "+local:"Preview published demo"} onClick={()=>setDemoSlug(r.slug)}><span aria-hidden="true">▷</span></button>}
  </div>;})}</div>
+ {demoRow&&filmTitle(demoRow.slug)&&<FilmDialog key={demoRow.slug} slug={demoRow.slug} token={pilotToken} close={()=>setDemoSlug(null)}/>}
  {demoRow&&demo&&<dialog ref={dialogRef} aria-label={demoRow.name+' published demo'} className={styles.environmentDemoDialog} onClose={()=>setDemoSlug(null)} onClick={e=>{if(e.target===e.currentTarget)closeDemo();}}>
  <div className={styles.environmentDemoHeader}><h2>{demoRow.name}</h2><button type="button" onClick={closeDemo} aria-label="Close demo preview">×</button></div>
  <a className={styles.environmentDemoPreview} href={demo.url} target="_blank" rel="noopener noreferrer" aria-label={'Watch '+demoRow.name+' on the original gallery'}><Poster row={demoRow} original={currentFull?.src}/><span>{demoRow.origin==='myway-original'?'▶ Watch historical publisher demo ↗':'▶ Watch original demo ↗'}</span></a>

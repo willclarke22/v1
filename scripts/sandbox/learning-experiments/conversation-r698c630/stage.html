@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><script>
+function renderer(){
+ let draw,canvas,ctx,lines;
+ self.onmessage=({data:d})=>{
+ try{
+ if(d.source){
+ canvas=new OffscreenCanvas(1920,1080);ctx=canvas.getContext('2d');
+ draw=Function('ctx','i','u','t','lines','"use strict";\n'+d.source);
+ lines=Object.freeze(d.lines);
+ }
+ ctx.reset();draw(ctx,d.i,d.u,d.t,lines);
+ const frame=canvas.transferToImageBitmap();postMessage(frame,[frame]);
+ }catch(e){postMessage('Drawing failed: '+String(e.message).slice(0,120))}
+ };
+}
+let w,timer;
+function stop(msg){clearTimeout(timer);w?.terminate();w=null;if(msg)parent.postMessage(msg,'*')}
+onmessage=e=>{
+ if(e.source!==parent)return;
+ const d=e.data;
+ if(d.stop)return stop();
+ if(d.source){
+ stop();
+ const url=URL.createObjectURL(new Blob(['('+renderer.toString()+')()'],{type:'text/javascript'}));
+ w=new Worker(url);URL.revokeObjectURL(url);
+ w.onmessage=({data:f})=>{clearTimeout(timer);if(f instanceof ImageBitmap&&f.width===1920&&f.height===1080)parent.postMessage(f,'*',[f]);else stop(typeof f==='string'?f.slice(0,140):'Invalid scene')};
+ w.onerror=()=>stop('Scene worker failed');
+ }
+ if(!w)return;
+ timer=setTimeout(()=>stop('Scene exceeded frame budget'),4000);w.postMessage(d);
+};
+parent.postMessage('ready','*');
+</script>
