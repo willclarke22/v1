@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MyWay · Saved experiences</title><link rel="stylesheet" href="/app.css">
+<main><section><select id="voice" hidden></select><div id="screen"><canvas width="1920" height="1080" id="picture"></canvas><div id="empty">Preparing playback…</div></div>
+<p id="caption"></p>
+<div class="row"><button id="play" disabled>Play</button><input id="seek" aria-label="Playhead" type="range" min="0" max="1" step=".01" value="0"><small id="clock">0:00</small><select id="speed" aria-label="Speed"><option>.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select><button id="full">Expand</button></div>
+<p id="status"></p><p id="report"></p><p id="film" role="status"></p><details><summary>Phrase timeline</summary><div id="lines"></div></details>
+</section></main><iframe hidden sandbox="allow-scripts" id="stage" title="Isolated drawing worker"></iframe><script type="module" src="/app.js"></script></html>

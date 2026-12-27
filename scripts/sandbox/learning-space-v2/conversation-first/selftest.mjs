@@ -1,0 +1,52 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import assert from 'node:assert/strict';
+import {randomUUID as uuid} from 'node:crypto';
+import {journeys} from './journeys.mjs';
+const dir=fs.mkdtempSync(os.tmpdir()+'/cf6353-');
+try{
+ let lock=false,fail=false,calls=[];
+ const options={dir,voices:{off:'Off'},master:{master:'ref'},coreHash:'core',pending:()=>lock,turns:new Map(),audio:new Map(),act:async(k,x)=>{
+ calls.push([k,x]);if(k==='talk')return {id:uuid(),kind:x.text==='?'?'clarify':'answer',text:'reply'};
+ if(fail)throw Error('mock failure');
+ return {source:'example',experiment:{renderer:x.renderer}};
+ }};
+ const j=journeys(options),input=(x={})=>({mode:'auto',id:uuid(),text:'yes',format:'canvas',referenceOK:'ref',voice:'off',cap:.5,confirm:true,...x});
+ async function send(x){x.fingerprint=j.preview(x).fingerprint;j.start(x);assert.throws(()=>j.start(input()));await new Promise(setImmediate);return j.status().latest}
+ assert.deepEqual(j.status().catalog,[]);
+ for(const x of [{confirm:false},{topic:'bad'},{format:'three'},{referenceOK:''}])assert.throws(()=>j.start(input(x)));
+ lock=true;assert.throws(()=>j.start(input()));lock=false;
+ const q=await send(input({text:'?'}));assert.equal(q.phase,'clarify');assert.equal(calls.length,1);
+ const a=await send(input({parent:q.id}));assert.equal(a.phase,'saved');assert.equal(calls[1][1].history.length,2);
+ assert.throws(()=>j.start(input({id:a.id})));assert.throws(()=>j.start(input({parent:q.id})));
+ const b=await send(input({topic:a.topic,format:'three',tested:'core'}));assert.equal(calls[3][1].history.length,4);
+ fail=true;const c=await send(input());assert.equal(c.phase,'failed');assert.equal(c.text,'reply');assert.equal(calls[5][1].history.length,0);
+ const reopened=journeys(options);assert.equal(reopened.status().catalog.length,1);assert.equal(reopened.status().catalog[0].chapterCount,2);
+ assert.equal(reopened.film(b.id).experiment.renderer,'three');assert.equal(reopened.film(a.id).experiment.renderer,'canvas');assert.equal(calls.length,7);
+ fail=false;
+ const link={topic:'original-14',linked:'Earlier lesson',context:[{topic:'original-14',question:'old question',answer:'old narration'}]};
+ assert.throws(()=>j.start(input(link)));
+ const old=await send(input({...link,contextConsent:true}));
+ assert.equal(old.topic,link.topic);assert.equal(calls.at(-2)[1].history[0].content,'old question');
+ const more=await send(input({...link,context:[]}));
+ assert.equal(more.topic,link.topic);assert.equal(calls.at(-2)[1].history.length,2);
+ const after=journeys(options).status().catalog;
+ assert.equal(after.length,2);assert.equal(after[1].linked,true);assert.equal(after[1].chapterCount,2);
+ const stale=input({topic:a.topic,text:'continue'});stale.fingerprint=j.preview(stale).fingerprint;
+ await send(input({topic:a.topic,text:'newer'}));assert.throws(()=>j.start(stale),/History changed/);
+ assert.deepEqual(j.preview(input({mode:'off',topic:a.topic})).history,[]);
+ assert.deepEqual(j.preview(input()).history,[]);
+ assert.equal(journeys(options).timeline(a.topic).length,4);
+ const rows=Array.from({length:15},(_,i)=>({topic:link.topic,question:i===0?'magnet force':'topic '+i,answer:'example '+i,at:i}));
+ const packet=input({...link,context:rows,contextConsent:true,text:'magnet'});
+ const chosen=j.preview(packet);
+ assert(chosen.rows.some(t=>t.question==='magnet force'));assert(chosen.rows.length<=8);
+ assert.throws(()=>j.preview({...packet,topic:'other'}));
+ await send(packet);assert.deepEqual(calls.at(-2)[1].history,chosen.history);
+ const clarification=await send(input({text:'?',topic:a.topic}));
+ const follow=input({topic:a.topic,parent:clarification.id,mode:'off'});
+ assert.deepEqual(j.preview(follow).history.map(t=>t.content),['?','reply']);
+ console.log('PASS isolated memory, retrieval, stale approval refusal, exact preview, clarification and reopen');
+ console.log('PASS linked topic ID, optional prior transcript, history isolation, restart');
+ console.log('PASS consent, billing guard, duplicate refusal, clarification, topic history, failure retention and offline replay after restart');
+}finally{fs.rmSync(dir,{recursive:true,force:true})}

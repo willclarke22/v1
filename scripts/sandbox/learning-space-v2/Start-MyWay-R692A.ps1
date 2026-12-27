@@ -36,7 +36,9 @@ try {
     $serverJob=New-Object MyWayLocalServerJob
     if ($Live) {
         $support=Join-Path $root '.myway-patch-backups\conversation-r698c63533'
-        $supervisor=Join-Path $support 'voice-supervisor.mjs'
+        [IO.Directory]::CreateDirectory($support) | Out-Null
+        [IO.Directory]::CreateDirectory((Join-Path $root '.myway-patch-backups/conversation-r698c6353')) | Out-Null
+        $supervisor=Join-Path $root 'scripts/sandbox/learning-space-v2/conversation-first/voice-supervisor.mjs'
         $voiceOut=Join-Path $support 'voice.stdout.log'
         $voiceErr=Join-Path $support 'voice.stderr.log'
         $nonce=[Guid]::NewGuid().ToString('N')
