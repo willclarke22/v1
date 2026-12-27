@@ -34,6 +34,35 @@ try {
     # job handle even when the dedicated PowerShell host exits without running finally.
     if (-not ('MyWayLocalServerJob' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'MyWayLocalServerJob.cs') }
     $serverJob=New-Object MyWayLocalServerJob
+    if ($Live) {
+        $support=Join-Path $root '.myway-patch-backups\conversation-r698c63533'
+        $supervisor=Join-Path $support 'voice-supervisor.mjs'
+        $voiceOut=Join-Path $support 'voice.stdout.log'
+        $voiceErr=Join-Path $support 'voice.stderr.log'
+        $nonce=[Guid]::NewGuid().ToString('N')
+        $signal=Join-Path $support ($nonce+'.start')
+        $voiceJob=Start-Process -FilePath $node -ArgumentList ('"'+$supervisor+'" '+$nonce) -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput $voiceOut -RedirectStandardError $voiceErr
+        $serverJob.Add($voiceJob)
+        [IO.File]::WriteAllText($signal,'ready')
+        $voiceReady=$false
+        for($attempt=0;$attempt -lt 75;$attempt++){
+            if($voiceJob.HasExited){break}
+            try {
+                $h=Invoke-RestMethod -Uri 'http://127.0.0.1:3006/health' -TimeoutSec 2
+                if($h.release -ceq '635.3.2'){
+                    $v=Invoke-RestMethod -Uri 'http://127.0.0.1:3006/cf/init' -Headers @{Origin='http://127.0.0.1:3001'} -TimeoutSec 8
+                    if($v.release -ceq '635.3.2' -and $v.token -and $v.voices.off){$voiceReady=$true;break}
+                }
+            } catch {}
+            Start-Sleep -Milliseconds 300
+        }
+        if(!$voiceReady){
+            if(Test-Path -LiteralPath $voiceErr){Get-Content -LiteralPath $voiceErr -Tail 8}
+            throw "Conversation First did not start. Check $voiceErr and $voiceOut"
+        }
+        Write-Host 'PASS Conversation First and local narration ready on 3006.' -ForegroundColor Cyan
+        $v=$null
+    }
     $env:MYWAY_R693A_LIVE='0'
     if($Live){
         if($Cinematic){
