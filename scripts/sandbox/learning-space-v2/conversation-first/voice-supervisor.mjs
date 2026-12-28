@@ -34,7 +34,7 @@ async function supervise(){
   if(stopping)return;
   if(state==='occupied')throw Error('Unrecognized or unresponsive listener on 3006. Left untouched.');
   if(state==='ready'){log('Reusing existing service.');do{await wait(5000)}while(!stopping&&await probe()==='ready');continue}
-  if(!fs.lstatSync(file).isFile()||createHash('sha256').update(fs.readFileSync(file)).digest('hex')!=='405996f3e5c6980e06fb6f90a21cf2d4046b49eac8fdd1bc310860ba3756a4d2')throw Error('Service differs from 635.3.2.');
+  if(!fs.lstatSync(file).isFile()||createHash('sha256').update(fs.readFileSync(file)).digest('hex')!=='8bcde4a4c9f4e66530ca8c1160cd2799c499a922d66043611617366ec96cb744')throw Error('Service differs from 635.3.2.');
   const start=Date.now();
   child=spawn(process.execPath,[file,'serve'],{windowsHide:true,stdio:['ignore','inherit','inherit']});
   log('Started local voice and Conversation First service PID '+child.pid);

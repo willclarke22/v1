@@ -1,12 +1,64 @@
 'use client';
+import {shortTopicTitle} from './topic-labels.mjs';
 import {useEffect,useState} from 'react';
 import styles from './space.module.css';
 type Row=Record<string,any>;
 function Field({label,value}:{label:string;value:unknown}){if(value&&typeof value==='object')return <Raw label={label} value={value}/>;return <div className={styles.modelAField}><h4>{label}</h4><p>{typeof value==='string'?value:value==null?'Not recorded':JSON.stringify(value,null,2)}</p></div>}
 function Raw({label,value}:{label:string;value:unknown}){return <details className={styles.modelADetail}><summary>{label}</summary><pre>{JSON.stringify(value??null,null,2)}</pre></details>}
+function Audit({id}:{id:string}){
+ const [audit,set]=useState<Row|null>(null),[error,fail]=useState('');
+ async function load(){
+  try{
+   fail('');const base='http://127.0.0.1:3006/cf/';
+   const init=await (await fetch(base+'init',{cache:'no-store'})).json();
+   const response=await fetch(base+'a2-audit?id='+encodeURIComponent(id),{cache:'no-store',headers:{'X-MyWay':init.token}});
+   if(!response.ok)throw Error();
+   set(await response.json());
+  }catch{fail('Record unavailable. Check the local service.')}
+ }
+ return <details className={styles.modelADetail} onToggle={e=>{if(e.currentTarget.open)void load()}}>
+ <summary>A2 input and estimated cost</summary>
+ {error?<p>{error}</p>:!audit?<p>Loading local record…</p>:<>
+ {audit.sourceTurn&&<Field label="Saved topic explored" value={audit.investigatedTopic}/>}
+ <p>{audit.model} · {audit.stage}</p>
+ <Field label="Estimated A2 cost (USD)" value={audit.metrics?.usd==null?'Usage unavailable':Number(audit.metrics.usd).toFixed(6)}/>
+ <Field label="Input / completion tokens" value={audit.metrics?.usage?String(audit.metrics.usage.prompt_tokens)+' / '+String(audit.metrics.usage.completion_tokens):'Unavailable'}/>
+ {audit.linked?<><Field label={audit.sourceTurn?"Separate message that funded this call":"Original learner message"} value={audit.linked.message}/>
+ <Field label="Known estimates for this turn (USD)" value={Number(audit.linked.knownEstimatedUSD).toFixed(6)}/>
+ <Raw label="Costs by role · null means unknown" value={audit.linked.costs}/>
+ <Raw label="Routing decision" value={audit.linked.route}/></>:<p>Turn totals unavailable during generation. Reopen after completion.</p>}
+ {audit.request?<Raw label="A2 request before provider processing" value={audit.request}/>:<>
+ <p>Earlier version · original request body unavailable.</p>
+ <Raw label="Saved evidence" value={audit.legacyEvidence}/><Field label="Original version’s instruction" value={audit.legacyInstruction}/></>}
+ <Raw label="A2 usage and latency" value={audit.metrics}/>
+ </>}</details>
+}
 export default function ModelA2Panel({enabled,token,base,spheres=[],sphere,sphereTitle}:{sphere?:string;sphereTitle?:string;spheres?:Topic[];enabled:boolean;token?:string;base:string}){
  const [data,setData]=useState<Row|null>(null),[error,setError]=useState('');
  useEffect(()=>{if(!enabled||!token)return;let active=true,busy=false;const ctrl=new AbortController();const refresh=async()=>{if(busy)return;busy=true;try{const r=await fetch(base+'learner-inspector',{headers:{'x-myway-live-token':token},cache:'no-store',signal:ctrl.signal});if(!r.ok)throw Error('Inspector unavailable ('+r.status+')');const j=await r.json();if(j.schema!=='myway-live-learner-observability-v1'||j.session!=='space-live')throw Error('Invalid learner snapshot');if(active){setData({...j.discovery,topics:j.topics});setError('');}}catch(e){if(active)setError(e instanceof Error?e.message:'Inspector unavailable');}finally{busy=false;}};void refresh();const timer=setInterval(refresh,3500);return()=>{active=false;ctrl.abort();clearInterval(timer);};},[enabled,token,base]);
+ const [saved,setSaved]=useState<Row[]>([]),[notice,setNotice]=useState('');
+ const local=enabled&&spheres.length>0;
+ useEffect(()=>{
+  if(!local)return;
+  const host='http://127.0.0.1:3006/cf/',ctrl=new AbortController();
+  let pending=false,key='';
+  async function refresh(){
+   if(pending)return;
+   pending=true;
+   try{
+    const options={cache:'no-store' as const,signal:ctrl.signal};
+    if(!key)key=(await (await fetch(host+'init',options)).json()).token;
+    if(!key)throw Error();
+    const r=await fetch(host+'a2-summary',{...options,headers:{'X-MyWay':key}});
+    if(!r.ok)throw Error();
+    const result=await r.json();
+    if(!ctrl.signal.aborted){setSaved(result.rows);setNotice(result.unreadable?'Some A2 records could not be read.':'')}
+   }catch{key='';if(!ctrl.signal.aborted)setNotice('Local A2 history unavailable. Showing any previously loaded records.')}
+   finally{pending=false}
+  }
+  void refresh();const timer=setInterval(refresh,8000);
+  return ()=>{ctrl.abort();clearInterval(timer)};
+ },[local]);
  const [scope,choose]=useState('selected');
  const selected=scope==='selected'?sphere||'all':scope;
  const topics=new Map<string,Topic>(),aliases=new Map<string,string>();
@@ -26,26 +78,52 @@ export default function ModelA2Panel({enabled,token,base,spheres=[],sphere,spher
   if(!ids.length){topics.set('a2-unassigned',{id:'a2-unassigned',title:'Unassigned investigations'});return selected==='all'||selected==='a2-unassigned'}
   const keys=ids.map(id=>{const key=aliases.get(id)||id;if(!topics.has(key))topics.set(key,{id:key,title:id});return key});return selected==='all'||keys.includes(selected);
  }
- const operations=ops.filter(related),history=hist.filter(related);
-
- const recent=[...operations,...history].sort((a,b)=>(Date.parse(b.created_at)||0)-(Date.parse(a.created_at)||0))[0];
- const focus=recent&&(links.get(recent.operation_id)||links.get(recent.id)||links.get(recent.question_id)||links.get(recent.question?.id)||[]);
+ const records=new Map<string,Row>();
+ for(const r of [...ops.filter(related),...hist.filter(related)].sort((a,b)=>(Date.parse(a.created_at)||0)-(Date.parse(b.created_at)||0))){
+  const id=r.operation_id||r.question_id||r.question?.id||r.id||'row-'+records.size;
+  const key='discovery:'+id,old=records.get(key);
+  const ids=links.get(id)||r.question?.focus_topic_ids||r.focus_topic_ids||[r.topic_id];
+  records.set(key,{key,at:Date.parse(r.created_at)||old?.at||0,
+   title:ids.map((v:string)=>topics.get(aliases.get(v)||v)?.title).filter(Boolean).join(', ')||old?.title||'Unassigned',
+   question:r.question?.prompt||old?.question,reason:r.question?.intention||old?.reason,
+   answer:r.value??old?.answer,interpretation:r.interpretation??old?.interpretation,
+   uncertainty:r.uncertainty??old?.uncertainty,state:r.status||r.kind||old?.state,
+   details:[...(old?.details||[]),r]});
+ }
+ if(local)for(const r of saved){
+  if(selected!=='all'&&r.topic!==selected)continue;
+  const key='cf:'+r.id;
+  records.set(key,{...r,key,title:topics.get(r.topic)?.title||'Conversation First',at:r.updated||r.at,details:r});
+ }
+ const rows=Array.from(records.values()).sort((a,b)=>b.at-a.at);
+ const latest=rows[0];
  return <section className={styles.modelAPanel}>
  <TopicBrowser label="Model A2" topics={Array.from(topics.values())} scope={scope} choose={choose} sphere={sphere} sphereTitle={sphereTitle}/>
+ {!enabled?<p>Launch live learning to inspect discovery.</p>:<>
  {error&&<p role="status">{error}</p>}
- {!enabled?<p>Launch live learning to inspect discovery.</p>:!data?<p>Loading investigations…</p>:selected?<div key={selected}>
- <div className={styles.modelAMetrics}><span><b>{operations.length}</b> investigations</span><span><b>{history.length}</b> history entries</span></div>
- <div className={styles.modelAOverview} style={{margin:'10px 0'}}><h3>Latest investigation</h3>
- {!recent?<p>No investigations recorded for this view yet.</p>:<>
- <small>{focus.map((id:string)=>topics.get(aliases.get(id)||id)?.title||id).join(', ')||'Unassigned'} · {recent.status||recent.kind}</small>
- <Field label="Question" value={recent.question?.prompt}/>
- <Field label="Investigative intention" value={recent.question?.intention}/>
- {recent.value!=null&&<Field label="Learner response" value={recent.value}/>}
- {recent.interpretation!=null&&<Field label="Provisional interpretation" value={recent.interpretation}/>}
- {recent.uncertainty!=null&&<Field label="Remaining uncertainty" value={recent.uncertainty}/>}
- </>}</div>
- {operations.length>0&&<details className={styles.modelADetail}><summary>Investigation details</summary>
- {operations.map((o:Row)=><details key={o.id} className={styles.modelADetail}><summary >{o.question?.prompt||o.kind||'Discovery'}<small style={{display:'block',opacity:.7}}>{o.status} · {o.created_at?new Date(o.created_at).toLocaleDateString():''}</small></summary><Field label='Investigative intention' value={o.question?.intention}/><Field label='Interpretation' value={o.interpretation}/><details className={styles.modelADetail}><summary>Hypotheses &amp; uncertainty</summary><Field label='Hypotheses' value={o.question?.hypotheses}/><Field label='Uncertainty' value={o.uncertainty}/></details><details className={styles.modelADetail}><summary>Execution &amp; records</summary><Field label='Validation / execution' value={o.error??(o.accepted_question?'Question accepted (not proof of presentation)':'No accepted question')}/><Field label='Model and estimated cost' value={{model:o.model,effort:o.reasoning_effort,latency_ms:o.latency_ms,estimated_usd:o.estimated_usd,unknown_costs:o.unknown_costs,prompt_version:o.prompt_version}}/><Raw label='Choices and scene description' value={o.question}/><Raw label='Actual learner response and interaction receipt' value={o.response}/><Raw label='Memory proposals and reconciliation' value={{memory:o.memory,reconciliation:o.reconciliation}}/></details></details>)}</details>}{history.length>0&&<details className={styles.modelADetail}><summary>Saved discovery history</summary>{history.slice().reverse().map((h:Row,i:number)=><details key={`${h.kind}-${h.operation_id??h.observation_id??i}-${i}`} className={styles.modelADetail}><summary>{h.kind} · {h.question?.prompt??h.value??h.question_id??''}</summary><Field label='Question' value={h.question?.prompt}/><Field label='Response' value={h.value}/><Raw label='Saved context' value={h}/></details>)}</details>}</div>:null}</section>;
+ {local&&notice&&<p role="status">{notice}</p>}
+ <div className={styles.modelAMetrics}><span><b>{rows.filter(r=>r.question).length}</b> questions</span><span><b>{rows.filter(r=>r.answer!=null).length}</b> responses</span></div>
+ {!latest?<p>{data||error?'No A2 investigations recorded for this view yet.':'Loading investigations…'}</p>:<div key={'summary:'+selected}>
+ <div className={styles.modelAOverview}><h3>Latest A2 activity</h3>
+ <small>{shortTopicTitle(latest.title||'')}{latest.at?' · '+new Date(latest.at).toLocaleDateString():''} · {latest.state}</small>
+ {latest.question&&<Field label="Question" value={latest.question}/>}
+ {latest.reason&&<Field label={latest.question?"Why A2 asked":"Decision"} value={latest.reason}/>}
+ {latest.adaptive&&<Field label="Why this topic" value={latest.adaptive.reason}/>}
+ {latest.activity?<Field label="Discovery format" value={({diagram:'Custom diagram',motion:'Interactive model',hotspot:'Selectable diagram',choice:'Choose an option',order:'Arrange the steps',trend:'Predict a curve',scale:'Five-point scale'} as Record<string,string>)[latest.activity.kind]||'Written reply'}/>:latest.experience&&<Field label="Suggested experience" value={latest.experience}/>}
+ {latest.usd!=null&&<small>{latest.model} · estimated US${Number(latest.usd).toFixed(6)} · {latest.ms} ms</small>}
+ {latest.turn&&latest.key.startsWith("cf:")&&<Audit key={latest.id} id={latest.id}/>}
+ {latest.answer!=null&&<Field label="Learner response" value={latest.answer}/>}
+ {latest.interpretation!=null&&<Field label="Provisional interpretation" value={latest.interpretation}/>}
+ {latest.uncertainty!=null&&<Field label={latest.key.startsWith('cf:')?'Uncertainty when asked':'Remaining uncertainty'} value={latest.uncertainty}/>}
+ </div>
+ <details className={styles.modelADetail}><summary>Investigation history ({rows.length})</summary>
+ {rows.map(r=><details key={r.key} className={styles.modelADetail}><summary>{r.question||r.state||'Discovery'}</summary>
+ <small>{shortTopicTitle(r.title||'')} · {r.state}</small>
+ {r.answer!=null&&<Field label="Response" value={r.answer}/>}
+ {r.turn&&r.key.startsWith("cf:")&&<Audit id={r.id}/>}
+ <Raw label="Record details" value={r.details}/></details>)}</details>
+ </div>}
+ </>}</section>;
 }
 
 type Topic={id:string;title:string};
@@ -55,8 +133,8 @@ export function TopicBrowser({label,topics,scope,choose,sphere,sphereTitle}:{lab
  return <>
  <div className={styles.sectionTitle}><h2>{label}</h2><span>{label==='Model A1'?'Selective context':'Discovery · read-only'}</span></div>
  <label>View<select value={scope} onChange={e=>choose(e.target.value)}>
- <option value="selected">Selected sphere · {sphere?name||'Replay':'All topics'}</option>
+ <option value="selected">Selected sphere · {sphere?shortTopicTitle(name||'Replay'):'All topics'}</option>
  <option value="all">All topics</option>
- {topics.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}
+ {topics.map(t=><option key={t.id} value={t.id}>{shortTopicTitle(t.title||'')}</option>)}
  </select></label></>
 }

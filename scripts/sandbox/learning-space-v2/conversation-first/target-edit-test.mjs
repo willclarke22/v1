@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {applyChanges,editRequest} from './target-edit.mjs';
+const source='ctx.fillRect(10,20,30,40); ctx.stroke();',film={source,lines:['one'],experiment:{renderer:'canvas'}};
+const area={note:'double width',sourceHash:createHash('sha256').update(source).digest('hex'),region:{x:0,y:0,w:.5,h:.5},frame:{i:0,t:0}};
+const b=editRequest((model,messages)=>({model,messages}),film,area,'data:image/jpeg;base64,/9j/AAAA');
+assert.equal(JSON.parse(b.messages[1].content[0].text).source,source);
+const run=(...changes)=>applyChanges(film,JSON.stringify({changes}));
+assert.equal(run({find:'30',replace:'60'}),source.replace('30','60'));
+for(const find of ['missing','ctx','30'])assert.throws(()=>run({find,replace:'}'}));
+assert.throws(()=>run({find:'30',replace:'60'},{find:'30,40',replace:'2,2'}));
+assert.equal(film.source,source);
+assert.equal(applyChanges({experiment:{renderer:'three'},source:'return ()=>1'},'{"changes":[{"find":"1","replace":"2"}]}'),'return ()=>2');
+console.log('PASS targeted canvas and 3D changes, overlap, syntax, ambiguity, original retained');

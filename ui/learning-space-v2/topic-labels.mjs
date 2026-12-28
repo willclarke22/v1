@@ -14,9 +14,21 @@ const aliases=new Map([
 /** @param {string} title */
 export function shortTopicTitle(title){
  const known=aliases.get(title);if(known)return known;
- const normalized=title.trim().replace(/\s+/gu,' '),chars=Array.from(normalized);
- if(chars.length<=40)return normalized;
- // Avoid silently inventing a new topic meaning. Mark display-only truncation.
- const prefix=chars.slice(0,39).join('');const boundary=prefix.lastIndexOf(' ');
- return (boundary>=20&&chars[39]!==' '?prefix.slice(0,boundary):prefix).trimEnd()+'…';
+ const original=title.trim().replace(/\s+/gu,' ');
+ const clean=original.replace(/^(?:please |can you |could you )?(?:explain |tell me about |help me understand )/i,'')
+  .replace(/^(?:what(?:['’]s| is| are)|how (?:does|do)|why (?:does|do|is|are))\s+/i,'')
+  .replace(/^(?:the )?(?:difference|relationship|connection|distinction) between\s+/i,'')
+  .replace(/[?!]+$/,'').replace(/\s+(?:and|or|of|the|in|to|with|for|a|an|between|vs\.?|from|on)$/i,'').trim();
+ let label=clean||original;
+ if(/\bsine\b/i.test(label)&&/\bcos(?:ine)?\b/i.test(label)&&/^(?:sine|cos(?:ine)?) (?:and|vs\.?|versus) (?:sine|cos(?:ine)?)$/i.test(label))return 'Sine & Cosine';
+ const parts=label.split(' ');
+ if(parts.length>5||Array.from(label).length>56){
+  let prefix='';
+  for(const part of parts.slice(0,5)){
+   if(Array.from(prefix+' '+part).length>30)break;
+   prefix+=(prefix?' ':'')+part;
+  }
+  label=(prefix||Array.from(label).slice(0,28).join('')).replace(/[,:;\s]+$/,'').replace(/\s+(?:and|or|of|the|in|to|with|for|a|an|between|from|on)$/i,'')+'…';
+ }
+ return label;
 }
