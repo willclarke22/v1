@@ -1,8 +1,9 @@
+import {journeyIndex99} from './journey-index.mjs';
 import {activeVisual,activeRecord} from './active-visual.mjs';
 import {priorFor,makePlan} from './visual-continuity.mjs';
 import {visualIndex,visualRecord,compact,checkpoint} from './visual-memory.mjs';
 import {learnerIndex} from './learner.mjs';
-import {validLabel,fallbackLabel} from './topic-name.mjs';
+import {validLabel} from './topic-name.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -59,7 +60,7 @@ function unit65(a){
 }
 export async function vectorPlan65(input,dir,embed,model){
  const {items,text,active,topic,mode}=input,ctx=context65(input);
- const vectors=new Map(),stats={model,hits:0,misses:0,writes:0,engine:'disabled'};
+ const vectors=new Map(),stats={model,reuse981:{},hits:0,misses:0,writes:0,engine:'disabled'};
  if(mode!=='auto'||!items.length||!embed)return {vectors,stats};
  const folder=path.join(dir,'retrieval-63565'),pending=[];
  const add=(id,content)=>{
@@ -83,7 +84,7 @@ export async function vectorPlan65(input,dir,embed,model){
   try{
    const left=Math.floor(deadline-performance.now());if(left<10)break;
    const signal=AbortSignal.timeout(left);
-   const result=await embed(batch.map(x=>x.value),{transport:(url,o)=>fetch(url,{...o,signal})});
+   const result=await embed(batch.map(x=>x.value),{transport:(url,o)=>fetch(url,{...o,signal})},stats.reuse981);
    assert(result.length===batch.length);
    const validated=result.map(unit65);
    batch.forEach(({id,file,key},j)=>{
@@ -177,33 +178,29 @@ export function rank65(input,plan={}){
 }
 
 export function journeys({discoveryFor,embed65,model65,environments,observeA1,afterA1,estimate=()=>0,dir,act,pending,voices,master,coreHash,turns,audio}){
- const folder=path.join(dir,'journeys'),records=new Map();
- fs.mkdirSync(folder,{recursive:true});assert(fs.lstatSync(folder).isDirectory());
  let active=null;
  const valid=id=>typeof id==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id);
- for(const name of fs.readdirSync(folder)){
-  if(!name.endsWith('.json')||!valid(name.slice(0,-5)))continue;
-  const file=path.join(folder,name);assert(fs.lstatSync(file).isFile());
-  const r=JSON.parse(fs.readFileSync(file,'utf8'));assert(r.id+'.json'===name&&r.schema==='cf6353');
-  if(['teacher','painting'].includes(r.phase)){r.phase='failed';r.error='Service interrupted. Check usage before submitting again.'}
-  records.set(r.id,r);
- }
- const all=()=>[...records.values()].sort((a,b)=>a.order-b.order);
+ const storage=journeyIndex99(dir,valid);
+ const {records,folder,all,full,topic:byTopic}=storage;
+ let catalog99=null;
  function save(r){
   const file=path.join(folder,r.id+'.json'),tmp=file+'.'+randomUUID()+'.tmp';
-  fs.writeFileSync(tmp,JSON.stringify(r),{flag:'wx',mode:0o600});fs.renameSync(tmp,file);records.set(r.id,r);
+  fs.writeFileSync(tmp,JSON.stringify(r),{flag:'wx',mode:0o600});fs.renameSync(tmp,file);catalog99=null;storage.saved(r);
  }
+ // Preserve historical IDs and original submission receipts. Ownership is derived at read time.
+ const live1051=id=>typeof id==='string'&&/^live-[a-f0-9]{32}$/.test(id);
  function list(){
+  if(catalog99)return catalog99;
   const groups=new Map();
   for(const r of all()){
    if(r.phase!=='saved')continue;
-   if(!groups.has(r.topic))groups.set(r.topic,{automatic:!!r.route,id:r.topic,linked:r.linked,title:r.title,description:r.question,chapterCount:0,chapters:[]});
+   if(!groups.has(r.topic))groups.set(r.topic,{automatic:!live1051(r.topic)&&!!r.route,id:r.topic,linked:live1051(r.topic)?false:r.linked,title:r.title,description:r.question,chapterCount:0,chapters:[]});
    const g=groups.get(r.topic);g.chapterCount++;g.chapterTitle=r.environmentLabel||(r.format==='three'?'Native 3D':'HD-2D');g.latestArtifactId=r.id;
    g.chapters.push({id:r.id,question:r.question,format:g.chapterTitle});
   }
-  return [...groups.values()];
+  return catalog99=[...groups.values()];
  }
- let observing=null;
+ let observing=null,queued983=null,wake983=null;
  const side=path.join(dir,'observations-63561');
  const learner=learnerIndex();
  for(const r of all())if(r.observe&&r.memory?.mode==='auto'&&r.phase==='saved'){
@@ -214,24 +211,39 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   const f=path.join(side,r.id+'.json');
   if(!fs.existsSync(f))return null;
   const a=JSON.parse(fs.readFileSync(f,'utf8'));
-  if(a.status==='Running'&&observing!==r.id)a.status='Interrupted · check usage';
+  if(['Running','Queued'].includes(a.status)&&observing!==r.id&&queued983!==r.id)a.status='Interrupted · check usage';
   return a;
  }
  async function assess(r,rows){
   const f=path.join(side,r.id+'.json'),at=Date.now();
   fs.mkdirSync(side,{recursive:true});
-  const a={id:r.id,title:r.title,input:r.input,status:'Running',at};
+  const wait=!!observing;
+  const a={id:r.id,title:r.title,input:r.input,status:wait?'Queued':'Running',at};
   fs.writeFileSync(f,JSON.stringify(a),{flag:'wx'});
-  observing=r.id;
+  if(!wait)observing=r.id;
+  let owns=!wait;
   try{
    const sources=rows.map((t,i)=>({id:'prior-'+(i+1),text:t.question})).concat({id:'current',text:r.input});
    const cap=Math.min(.08,.5-r.answer.metrics.usd-r.film.metrics.usd-(r.a2Hold||0));
    const allowed=new Map(rows.map(t=>[t.id,t.question]));
    const prior=r.memory.mode==='auto'?profile(r.topic).active.filter(h=>h.history.every(e=>allowed.get(e.turn)?.includes(e.quote))).slice(0,12).map(({id,kind,claim,confidence,investigation})=>({id,kind,claim,confidence,...(investigation?{investigation}:{})})):[];
-   Object.assign(a,await observeA1(sources,cap,a,prior,r.memory.personalization.discovery));
+   const discovery=structuredClone(r.memory.personalization.discovery);
+   if(wait){
+    queued983=r.id;
+    await new Promise(resolve=>{wake983=resolve});
+    queued983=null;observing=r.id;owns=true;
+    a.queueMs983=Date.now()-at;a.status='Running';
+    fs.writeFileSync(f+'.tmp',JSON.stringify(a),{flag:'wx'});fs.renameSync(f+'.tmp',f);
+   }
+   if(pending())throw Error('Unresolved billing');
+   Object.assign(a,await observeA1(sources,cap,a,prior,discovery));
   }catch(e){a.status=pending()?'Failed · unresolved billing, check usage':e.metrics?'Failed · incomplete model response':'Failed · request rejected or unavailable';a.metrics=e.metrics}
   finally{
-   observing=null;a.elapsedMs=Date.now()-at;
+   if(owns){
+    observing=null;
+    const next=wake983;wake983=null;next?.()
+   }
+   a.elapsedMs=Date.now()-at;
    fs.writeFileSync(f+'.tmp',JSON.stringify(a),{flag:'wx'});fs.renameSync(f+'.tmp',f);
    learner.add(r,a);
    if(afterA1&&r.autoA2&&!r.a2Hold)setImmediate(()=>Promise.resolve().then(()=>afterA1(r,a,all(),undefined,readNote,learner.probe)).catch(()=>console.error('A2 unavailable. No retry.')));
@@ -252,20 +264,20 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
    const a=readNote(r);
    if(!a)return {...base,status:'Missing observation file · check local storage and usage'};
    if(typeof a.status!=='string'||(a.notes&&!Array.isArray(a.notes)))throw Error();
-   return {...a,...base,pending:observing===r.id};
+   return {...a,...base,pending:observing===r.id||queued983===r.id};
   }catch{return {...base,status:'Unreadable observation file · check local storage'}}
  }
- function profile(topic){return buildProfile(all().filter(r=>r.topic===topic&&r.phase==='saved').map(observationFor))}
- function observations(){return all().reverse().map(observationFor).map(({request,output,...view})=>view)}
+ function profile(topic){return buildProfile(byTopic(topic).filter(r=>r.phase==='saved').map(observationFor))}
+ function observations(){return all().slice().reverse().map(observationFor).map(({request,output,...view})=>view)}
  function journey(id){
-  const chosen=records.get(id);assert(chosen&&!active&&!observing,'Wait for generation and assessment to finish');
-  return all().filter(r=>r.topic===chosen.topic).map(r=>report(r.id));
+  const chosen=records.get(id);assert(chosen&&!active&&!observing&&!queued983,'Wait for generation and assessment to finish');
+  const cache=new Map();return byTopic(chosen.topic).map(r=>report(r.id,cache));
  }
  const billedA1=new Map();
  function a1Usage(){
   let usd=0,calls=0,unknown=0;
   for(const r of records.values()){
-   if(!r.observe||observing===r.id)continue;
+   if(!r.observe||queued983===r.id||observing===r.id)continue;
    if(!billedA1.has(r.id)){
     const a=observationFor(r);
     if(Number.isFinite(a.metrics?.usd))billedA1.set(r.id,a.metrics.usd);
@@ -276,11 +288,23 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   return {usd,calls,unknown};
  }
  function explanation97(r){
-  return (r.phase==='saved'&&activeVisual(dir,r)?.film?.explanation97)||r.answer?.text
+  return storage.explanation(r,activeVisual)
+ }
+ let timing104;
+ function begin104(r){
+  const rows=all(),samples=[];
+  for(let i=rows.length-1;i>=0&&samples.length<9;i--){
+   const t=rows[i];
+   if(t.phase!=='saved'||t.format!==r.format)continue;
+   const ms=Math.max(t.film?.metrics?.ms||0,t.film?.speech?.ms||0);
+   if(Number.isFinite(ms)&&ms>=1000)samples.push(ms)
+  }
+  samples.sort((a,b)=>a-b);
+  timing104={started104:Date.now(),expected104:samples.length?Math.min(300000,Math.max(5000,samples[Math.floor(samples.length/2)])):75000}
  }
  function status(){
   const r=all().at(-1);
-  return {a1Usage:a1Usage(),catalog:list(),active,observing,locked:pending()&&!active&&!observing,latest:r?{id:r.id,continuity:r.continuity,topic:r.topic,linked:r.linked,title:r.title,phase:r.phase,text:explanation97(r),error:r.error,usd:[r.answer?.metrics,r.film?.metrics,r.failure].reduce((n,m)=>n+(m?.usd||0),0)}:null};
+  return {a1Usage:a1Usage(),catalog:list(),active,observing,queued983,locked:pending()&&!active,latest:r?{...(active===r.id&&r.phase==='painting'?timing104:{}),question:active===r.id?r.question:undefined,id:r.id,continuity:r.continuity,topic:r.topic,linked:live1051(r.topic)&&list().some(t=>t.id===r.topic)?false:r.linked,title:r.title,phase:r.phase,text:explanation97(r),error:r.error,usd:[r.answer?.metrics,r.film?.metrics,r.failure].reduce((n,m)=>n+(m?.usd||0),0)}:null};
  }
  function routingDates(stamp){
   const dates=new Map();
@@ -289,7 +313,7 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
  }
  function timeline(topic){
   if(!topic)return [];
-  return all().filter(t=>t.topic===topic&&t.answer).map(t=>({id:t.id,source:'Conversation First',at:t.at,question:t.input,answer:explanation97(t),kind:t.answer.kind,parent:t.parent}));
+  return byTopic(topic).filter(t=>t.answer).map(t=>({id:t.id,source:'Conversation First',at:t.at,question:t.input,answer:explanation97(t),kind:t.answer.kind,parent:t.parent}));
  }
  const reviews=new Map();
  function inputs(x){
@@ -300,6 +324,7 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   const topic=parent?.topic||x.topic||'';
   if(parent&&x.topic)assert(parent.topic===x.topic,'Clarification topic changed');
   const local=timeline(topic),older=x.context??[];
+  if(live1051(topic)&&list().some(t=>t.id===topic))assert(!x.linked&&!older.length,'Independent topic. Refresh Learning Space.');
   assert(Array.isArray(older)&&(!older.length||(x.linked&&topic&&x.contextConsent===true&&x.mode==='auto')),'Review earlier history first');
   const mode=x.mode;
   assert(['auto','off'].includes(mode),'Choose memory setting');
@@ -318,8 +343,8 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   };
   const discovery=mode==='auto'&&topic&&discoveryFor?discoveryFor(topic,eligible):null;
   const shared=mode==='auto'&&!parent&&!active.some(h=>h.kind==='teaching preference'||h.kind==='correction')?learner.suggestion(x.text):null;
-  const latest=mode==='auto'&&topic?all().findLast(t=>t.topic===topic&&t.phase==='saved'):null;
-  const visual952=latest?activeVisual(dir,latest):null;
+  const latest=mode==='auto'&&topic?byTopic(topic).findLast(t=>t.phase==='saved'):null;
+  const visual952=latest?activeVisual(dir,full(latest)):null;
   const identity=visual952?[visual952.id,visual952.revision952,visualIndex(visual952).version]:null;
   const input={visual952,topic,text:x.text,mode,required,items:candidates,active,title,discovery,shared};
   return {...input,start,signature:hash65([identity,topic,x.parent,x.text,mode,candidates,active,title,discovery,shared])};
@@ -350,7 +375,7 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   return result;
  }
  function start(x){
-  assert(!active&&!pending(),'Busy or unresolved billing');
+  assert(!active&&!queued983&&!pending(),'Busy or unresolved billing');
   assert(valid(x.id)&&!records.has(x.id),'Invalid or repeated submission');
   assert(x.confirm===true&&x.cap===.5,'Confirm the spending limit first');
   assert(typeof x.text==='string'&&x.text.trim()&&x.text.length<=4000,'Use 1 to 4000 characters');
@@ -365,7 +390,8 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   const existing=list().find(t=>t.id===(previous?.topic||x.topic));
   if(x.linked)assert(typeof x.linked==='string'&&typeof x.topic==='string'&&/^[A-Za-z0-9_-]+$/.test(x.topic),'Invalid link');
   if(!previous&&x.topic)assert(existing||x.linked,'Unknown topic');
-  const linked=previous?.linked??existing?.linked??!!x.linked;
+  if(existing&&live1051(existing.id))assert(!x.linked&&!x.context?.length,'Independent topic. Refresh Learning Space.');
+  const linked=existing?.linked??previous?.linked??!!x.linked;
   if(linked)assert(x.linked&&x.topic===(previous?.topic||existing?.id||x.topic),'Confirm original sphere');
   const topic=previous?.topic||existing?.id||x.topic||'cf-'+x.id;
   const cached=reviews.get(x.fingerprint);
@@ -374,15 +400,15 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   assert(x.fingerprint===memory.fingerprint,'History changed. Review again before sending.');
   const {history}=memory;
   const needsName=!existing&&!linked;
-  const title=existing?.title||x.linked||(needsName?validLabel(previous?.title)||fallbackLabel(previous?.question||x.text):previous?.title||fallbackLabel(x.text));
-  const r={environment:slug,environmentLabel:labels[slug],schema:'cf6353',route:x.route,order:(all().at(-1)?.order||0)+1,id:x.id,parent:x.parent||null,topic,title,linked,question:previous?.question||x.text,input:x.text,format:x.format,voice:x.voice,phase:'teacher',at:Date.now()};
+  const title=existing?.title||x.linked||'Untitled topic';
+  const r={historyReuse981:x.historyReuse981===true,sent98:Number.isSafeInteger(x.sent98)&&Math.abs(Date.now()-x.sent98)<600000?x.sent98:null,pre98:Number.isFinite(x.pre98)&&x.pre98>=0?x.pre98:null,environment:slug,environmentLabel:labels[slug],schema:'cf6353',route:x.route,order:(all().at(-1)?.order||0)+1,id:x.id,parent:x.parent||null,topic,title,linked,question:previous?.question||x.text,input:x.text,format:x.format,voice:x.voice,phase:'teacher',at:Date.now()};
   if(memory.priorVisual){
    const {shots,...reference}=memory.priorVisual;
    r.visualReference={...reference,sentToModel:false};
   }
   r.memory={retrieval:memory.retrieval,personalization:memory.personalization,mode:memory.mode,available:memory.available,rows:memory.rows.map(({id,at,source,reason,excerpt})=>({id,at,source,reason,excerpt})),fingerprint:memory.fingerprint,bytes:memory.bytes,selectionMs:memory.selectionMs,
     previewMs:Number.isFinite(x.previewMs)?x.previewMs:null,localReadMs:Number.isFinite(x.readMs)?x.readMs:null};
-  const prior=memory.priorVisual&&activeVisual(dir,records.get(memory.priorVisual.id));
+  const prior=memory.priorVisual&&activeVisual(dir,full(records.get(memory.priorVisual.id)));
   const match=priorFor(r,prior,memory.priorVisual);
   r.autoA2=x.autoA2===true&&x.confirm===true&&memory.mode==='auto';r.requests={};r.outputs={};
   function output(stage,text){r.outputs[stage]=text}
@@ -401,11 +427,12 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
    const model='gpt-6.2-sol';
    try{
     r.answer=await act('talk',{sceneSummary:match.summary,hasDiscovery:!!memory.personalization.discovery,nameTopic:needsName,capture,output,model,text:x.text,history,brief:memory.personalization.brief,variant:'C',effort:'high',limit:8000,confirm:true,cap:.5});
+    r.answer98=Date.now()-r.at;
     const suggested=needsName?validLabel(r.answer.topicLabel):'';
     if(suggested)r.title=suggested;
-    r.naming={label:r.title,source:!needsName?'existing':suggested?'teacher':previous&&validLabel(previous.title)?'prior provisional':'local fallback',provisional:needsName&&r.answer.kind==='clarify'};
+    r.naming={label:r.title,source:!needsName?'existing':suggested?'teacher':'local fallback',provisional:needsName&&r.answer.kind==='clarify'};
     if(r.answer.kind==='clarify'){r.phase='clarify';return}
-    r.phase='painting';save(r);
+    r.phase='painting';begin104(r);save(r);
     const three=x.format==='three';
     const plan=makePlan(r,prior,memory.priorVisual,match,x.shareFrame===true);
     r.film=await act('paint',{plan:memory.mode==='auto'?plan:null,recordPlan:audit=>{
@@ -440,7 +467,7 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   return JSON.parse(fs.readFileSync(file,'utf8')).filter(a=>a.version===index.version);
  }
  function selectArea(id,v,target=null){
-  const r=records.get(id),index=visualIndex(r);
+  const r=full(records.get(id)),index=visualIndex(r);
   assert(index&&valid(id)&&v?.version===index.version,'Film changed or memory disabled');
   const snap=checkpoint({version:v.version,sourceHash:index.sourceHash,last:v.frame},index);
   assert(snap&&typeof v.note==='string'&&v.note.length<=360,'Invalid selection');
@@ -454,7 +481,7 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   return {count:list.length,area:list.at(-1)};
  }
  function film(id){
-  const r=records.get(id);assert(r?.phase==='saved','No saved film');
+  const r=full(records.get(id));assert(r?.phase==='saved','No saved film');
   const f=r.film,speech=f.speech??null;
   return {...f,visualVersion:visualIndex(r)?.version,style:r.environmentLabel||(r.format==='three'?'Native 3D':'HD-2D'),voice:r.voice,recorded:f.speech?.clips?.map(c=>c.duration),speech};
  }
@@ -465,8 +492,8 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   assert(fs.lstatSync(journal).isDirectory()&&fs.lstatSync(file).isFile());
   const data=JSON.parse(fs.readFileSync(file,'utf8'));assert(Array.isArray(data));return data;
  }
- function report(id){
-  const r=records.get(id);assert(r&&r.id!==active,'Choose a completed submission');
+ function report(id,cache=new Map()){
+  const r=full(records.get(id));assert(r&&r.id!==active,'Choose a completed submission');
   const chain=[],seen=new Set();
   for(let p=r;p&&!seen.has(p.id);p=records.get(p.parent)){
    seen.add(p.id);chain.unshift({id:p.id,input:p.input,kind:p.answer?.kind,text:p.answer?.text,metrics:p.answer?.metrics??null});
@@ -478,12 +505,17 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
     narrationMs:t.film?.speech?.ms??null,estimatedUSD:cost.length&&cost.every(Number.isFinite)&&
     (t.phase==='saved'?cost.length===2:t.phase==='clarify')?cost.reduce((a,b)=>a+b,0):null};
   }
+  const group=JSON.stringify([r.format,r.voice,r.answer?.metrics?.model,r.film?.metrics?.model]);
+  let baseline=cache.get(group);
+  if(!baseline){
   const samples=all().filter(t=>t.phase==='saved'&&t.format===r.format&&t.voice===r.voice&&t.answer?.metrics?.model===r.answer?.metrics?.model&&t.film?.metrics?.model===r.film?.metrics?.model);
-  const baseline={};
+  baseline={};
   for(const key of Object.keys(timing(r))){
    const values=samples.map(t=>timing(t)[key]).filter(Number.isFinite).sort((a,b)=>a-b);
    const percentile=q=>values[Math.ceil(q*values.length)-1]??null;
    baseline[key]={n:values.length,median:values.length?(percentile(.5)+values[Math.floor(values.length/2)])/2:null,p95:percentile(.95)};
+  }
+   cache.set(group,baseline);
   }
   const playback=playbackFor(id);
   return {selections:selections(r),visualMemory:activeRecord(activeVisual(dir,r),playback),schema:'myway-evidence-63532',exportedAt:new Date().toISOString(),observation:observationFor(r),submission:r,clarificationChain:chain,
@@ -491,7 +523,7 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
    scope:'Aggregate saved submissions for the same format, voice and requested models, including this run if eligible. Times overlap. Costs are estimates per submission. Null means unavailable. Older prompts are not reconstructed. No audio binaries or image bytes.'};
  }
  function observe(id,v){
-  const r=records.get(id);assert(r?.phase==='saved'&&v&&typeof v==='object');
+  const r=full(records.get(id));assert(r?.phase==='saved'&&v&&typeof v==='object');
   const count=n=>Number.isSafeInteger(n)&&n>=0&&n<1000000?n:null;
   const read=t=>typeof t==='string'?t.slice(0,240):null;
   const event={at:Date.now(),session:read(v.session),checked:count(v.checked),moved:typeof v.moved==='boolean'?v.moved:null,
@@ -510,9 +542,9 @@ export function journeys({discoveryFor,embed65,model65,environments,observeA1,af
   fs.writeFileSync(tmp,JSON.stringify(playback),{flag:'wx',mode:0o600});fs.renameSync(tmp,file);
  }
  function visualForRoute(topic){
-  const previous=all().findLast(t=>t.phase==='saved'&&t.topic===topic);
-  return previous?.memory?.mode==='auto'?activeVisual(dir,previous)?.film??null:null;
+  const previous=byTopic(topic).findLast(t=>t.phase==='saved');
+  return previous?.memory?.mode==='auto'?activeVisual(dir,full(previous))?.film??null:null;
  }
- return {visualForRoute,routingDates,learnerOverview:()=>learner.overview(),review,profile,journey,observations,preview,timeline,start,status,film,report,observe,selectArea,choices:()=>all().filter(t=>t.id!==active).reverse().map(t=>({id:t.id,topic:t.topic,at:t.at,title:t.title,phase:t.phase}))};
+ return {storageStats99:()=>({...storage.stats}),visualForRoute,routingDates,learnerOverview:()=>learner.overview(),review,profile,journey,observations,preview,timeline,start,status,film,report,observe,selectArea,choices:()=>all().filter(t=>t.id!==active).reverse().map(t=>({id:t.id,topic:t.topic,at:t.at,title:t.title,phase:t.phase}))};
 
 }

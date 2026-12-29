@@ -1,0 +1,14 @@
+import {performance98,context98} from './performance98.mjs';
+import assert from 'node:assert/strict';
+const context=context98({messages:[{content:[{type:'text',text:JSON.stringify({source:'secret',lines:['secret'],previous:[]})},{image_url:{url:'data:image/jpeg;base64,YWJj'}}]}]});
+assert.equal(context.sourceBytes,6);assert.equal(context.imageBytes,3);
+const m={usd:.01,start:105,ms:200,reserve:.5,usage:{prompt_tokens:100,prompt_tokens_details:{cached_tokens:20}},context98:context};
+const row={submission:{id:'1',at:100,pre98:40,input:'secret',phase:'saved',answer:{metrics:m},film:{metrics:m}},observation:{metrics:m},questions96:[{metrics:m}],edits94:[{key:'k',metrics:m}]};
+const p=performance98([row],[{turn:'1',measurement98:m},{turn:'2',usd:10}]);
+assert.equal(p.knownUSD.toFixed(2),'0.06');assert.equal(p.incomplete,false);assert.equal(p.turns[0].timing.beforeFirstModelMs,45);
+assert.equal(p.turns[0].calls[0].cached,20);assert(!JSON.stringify(p).includes('secret'));
+assert(performance98([row],[{turn:'1',state:'running'}]).incomplete);
+assert(performance98([row],[],false,true).incomplete);
+assert.equal(performance98([{submission:{phase:'failed',failure:m}}],[]).knownUSD,.01);
+assert.equal(performance98([{submission:{phase:'clarify',answer:{metrics:m}}}],[]).knownUSD,.01);
+console.log('PASS 63598 costs, attribution, failures, timing, privacy and unavailable usage');

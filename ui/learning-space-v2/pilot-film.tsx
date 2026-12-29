@@ -21,8 +21,11 @@ function usePrivateMedia({slug,token}:Props,kind:'poster'|'movie'){
   let url='';
   setMedia(null);
   async function load(){
-   const response=await fetch('http://127.0.0.1:8880/live/pilot-'+kind+'?slug='+encodeURIComponent(slug),{
-    headers:{'x-myway-live-token':token!},cache:'no-store',redirect:'error',credentials:'omit',signal:controller.signal
+   const cf=token!.startsWith('cf1054:');
+   const base=cf?'http://127.0.0.1:3006/cf/pilot-':'http://127.0.0.1:8880/live/pilot-';
+   const headers:Record<string,string>=cf?{'X-MyWay':token!.slice(7)}:{'x-myway-live-token':token!};
+   const response=await fetch(base+kind+'?slug='+encodeURIComponent(slug),{
+    headers,cache:'no-store',redirect:'error',credentials:'omit',signal:controller.signal
    });
    if(!response.ok||response.headers.get('content-type')!==(kind==='movie'?'video/mp4':'image/jpeg'))throw Error();
    const data=await response.blob();

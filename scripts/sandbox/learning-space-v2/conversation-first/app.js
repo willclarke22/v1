@@ -337,7 +337,7 @@ function setup93(){
  done.onclick=endComparison;
  window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&(comparison||!list.hidden||switching951)){
-   e.stopImmediatePropagation();e.preventDefault();list.hidden=true;generation++;endComparison()
+   e.stopImmediatePropagation();e.preventDefault();list.hidden=true;stop982();generation++;endComparison()
   }
  },true);
  async function candidate(key){
@@ -378,7 +378,7 @@ function setup93(){
   restorePlay=playing;pause();dirty=false;orbit=null;
   offset=point.t;yaw=point.yaw;pitch=point.pitch;
   $('caption').textContent=clips[point.i].text;$('seek').value=offset;$('clock').textContent=clock(offset)+' / '+clock(duration);
-  list.hidden=true;generation++;switching951=true;root.classList.add('loading951');
+  list.hidden=true;stop982();generation++;switching951=true;root.classList.add('loading951');
   return point
  }
  function thaw(){
@@ -411,28 +411,59 @@ function setup93(){
   finally{result?.picture.close();result?.stage?.remove();thaw()}
  }
  function switch94(key,first97){if(key)void view951(key,null,first97)}
- async function thumbnails(){
-  const token=++generation,point={...displayed93},current=document.createElement('canvas');current.width=160;current.height=90;current.getContext('2d').drawImage(surface,0,0,160,90);
-  for(const thumb of list.querySelectorAll('canvas')){
-   if(token!==generation||list.hidden||switching951||!visible941)return;
-   let result;
-   try{
-    const key=thumb.dataset.key;
-    if(key!==activeTake.revision.key){
-     const row=await candidate(key);
-     if(token!==generation)return;
-     result=await stage951(row,point,false)
-    }
-    if(token!==generation)return;
-    thumb.getContext('2d').drawImage(result?.picture||current,0,0,160,90)
-   }catch{thumb.replaceWith('Preview unavailable')}
-   finally{result?.picture.close();result?.stage?.remove()}
+ const previews982=new Map();
+ let stop982=()=>{};
+ function thumbnails(){
+  stop982();
+  const token=++generation,point={...displayed93},current=document.createElement('canvas');
+  current.width=160;current.height=90;current.getContext('2d').drawImage(surface,0,0,160,90);
+  const thumbs=[...list.querySelectorAll('canvas')],pending=new Set(thumbs);
+  for(const thumb of thumbs)thumb.getContext('2d').clearRect(0,0,160,90);
+  const valid=()=>token===generation&&!list.hidden&&!switching951&&visible941;
+  let running=false;
+  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(()=>void pump(),{root:list,rootMargin:'80px 0px'}):null;
+  stop982=()=>{observer?.disconnect();pending.clear();list.removeEventListener('scroll',pump)};
+  function near(thumb){
+   const r=thumb.getBoundingClientRect(),box=list.getBoundingClientRect();
+   return r.bottom>=box.top-80&&r.top<=box.bottom+80
   }
+  async function pump(){
+   if(running||!valid())return;
+   running=true;
+   try{
+    while(valid()){
+     const thumb=[...pending].find(near);
+     if(!thumb)break;
+     pending.delete(thumb);observer?.unobserve(thumb);
+     const key=thumb.dataset.key;
+     const id=JSON.stringify([filmId,activeTake.visualVersion,activeTake.revision.key,key,point.i,point.u,point.t,point.yaw,point.pitch]);
+     let result;
+     try{
+      let image=key===activeTake.revision.key?current:previews982.get(id);
+      if(!image){
+       const row=await candidate(key);
+       if(!valid())return;
+       result=await stage951(row,point,false);
+       if(!valid())return;
+       image=document.createElement('canvas');image.width=160;image.height=90;
+       image.getContext('2d').drawImage(result.picture,0,0,160,90);
+       previews982.set(id,image);
+       if(previews982.size>48)previews982.delete(previews982.keys().next().value)
+      }
+      thumb.getContext('2d').drawImage(image,0,0)
+     }catch{if(valid())thumb.title='Preview unavailable'}
+     finally{result?.picture.close();result?.stage?.remove()}
+    }
+   }finally{running=false}
+  }
+  for(const thumb of thumbs)observer?.observe(thumb);
+  list.addEventListener('scroll',pump,{passive:true});
+  void pump()
  }
  open.onclick=()=>{
   if(!displayed93||switching951||pending95||comparison)return;
   list.hidden=!list.hidden;open.setAttribute('aria-expanded',String(!list.hidden));
-  if(list.hidden)generation++;else void thumbnails()
+  if(list.hidden){stop982();generation++}else thumbnails()
  };
  const resetView=add(root,'button','camera94','Reset view');
  resetView.hidden=true;resetView.onclick=()=>{yaw=pitch=0;render()};
@@ -516,7 +547,7 @@ function setup93(){
   }catch(e){show96(e.message)}
   finally{lock96(false)}
  };
- let reply971=null;
+ let reply971=null,last983=null;
  function reset971(){
   reply971=null;
   note.placeholder='Ask a question or describe a change';
@@ -534,7 +565,17 @@ function setup93(){
    const c=document.createElement('canvas');c.width=960;c.height=540;
    const g=c.getContext('2d');g.drawImage(surface,0,0,960,540);
    g.strokeStyle='#00eaff';g.lineWidth=2;g.strokeRect(rect.x*960,rect.y*540,rect.w*960,rect.h*540);
-   const result=await request('/send971?id='+filmId,{replyTo:reply971,parent:activeTake.revision.key,version:activeTake.visualVersion,region:rect,frame:displayed93,note:note.value,jpeg:c.toDataURL('image/jpeg',.78),confirm:true,cap:.5});
+   const packet983={replyTo:reply971,parent:activeTake.revision.key,version:activeTake.visualVersion,region:rect,frame:displayed93,note:note.value,jpeg:c.toDataURL('image/jpeg',.78),confirm:true,cap:.5};
+   const bytes983=new TextEncoder().encode(JSON.stringify([filmId,packet983]));
+   const tag983='mw983:'+Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes983)),b=>b.toString(16).padStart(2,'0')).join('');
+   let request983=last983?.tag===tag983?last983.id:null;
+   try{request983=request983||sessionStorage.getItem(tag983)}catch{}
+   request983=request983||crypto.randomUUID();
+   last983={tag:tag983,id:request983};
+   try{sessionStorage.setItem(tag983,request983)}catch{}
+   const result=await request('/send971?id='+filmId,{...packet983,request983});
+   last983=null;
+   try{sessionStorage.removeItem(tag983)}catch{}
    if(result.action==='revise'){
     lock96(false);close();switch94(result.key,result.first97)
    }else{
@@ -567,7 +608,7 @@ function setup93(){
  launch.onclick=()=>{
   if(switching951||comparison||!loaded||blocked||!displayed93||selecting93)return;
   if(pending95)return tell("Open a saved version before editing.");
-  list.hidden=true;
+  list.hidden=true;stop982();generation++;
   if(!activeTake.visualVersion||query.get('visualMemory')!=='1')return tell('Saving areas requires visual memory for this film.');
   pause();dirty=false;orbit=null;selecting93=true;
   offset=displayed93.t;yaw=displayed93.yaw;pitch=displayed93.pitch;

@@ -1,4 +1,6 @@
 'use client';
+import {reveal104,type Generation104} from './reveal104.mjs';
+import {view10,write10,type View10} from './spatial-view.mjs';
 import {lightingFor} from './artwork-budget.mjs';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, TrackballControls, Stars } from '@react-three/drei';
@@ -72,9 +74,21 @@ function WakeOnInput({paused,ambient,controlsRef,scan}:{paused:boolean;ambient:b
 // close focus, outward unfocus, exact entry snapshot, and a soft moving-topic tether.
 // Unlike the legacy controller, this uses displayed body coordinates and invalidates
 // only while a transition/tether is active. No legacy Topic/Probe types are imported.
-function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedId,focusedId}:{topics:LearningTopic[];command:CameraCommand;controlsRef:RefObject<Controls|null>;onDone:(command:CameraCommand)=>void;paused:boolean;bodies:Bodies;selectedId:string|null;focusedId:string|null}){
+function CameraMotion({persist10,topics,command,controlsRef,onDone,paused,bodies,selectedId,focusedId}:{persist10:boolean;topics:LearningTopic[];command:CameraCommand;controlsRef:RefObject<Controls|null>;onDone:(command:CameraCommand)=>void;paused:boolean;bodies:Bodies;selectedId:string|null;focusedId:string|null}){
  const {camera,size,invalidate}=useThree();
  const saved=useRef<View|null>(null),motion=useRef<Motion|null>(null),handled=useRef(-1);
+ const last10=useRef<View10|null>(null),pending10=useRef(false),timer10=useRef(0);
+ const initial10=useRef<View10|null>(null);
+ const flush10=()=>{
+  window.clearTimeout(timer10.current);timer10.current=0;
+  if(pending10.current&&last10.current){write10('camera',last10.current);pending10.current=false}
+ };
+ useEffect(()=>{
+  if(!persist10)return;
+  const hide=()=>{if(document.hidden)flush10()};
+  window.addEventListener('pagehide',flush10);document.addEventListener('visibilitychange',hide);
+  return ()=>{window.removeEventListener('pagehide',flush10);document.removeEventListener('visibilitychange',hide);flush10()}
+ },[persist10]);
  const preFocus=useRef<{distance:number;zoom:number}|null>(null);
  const tether=useRef<{id:string;last:THREE.Vector3;goal:THREE.Vector3}|null>(null);
  const scratch=useMemo(()=>({step:new THREE.Vector3(),before:new THREE.Vector3(),delta:new THREE.Vector3()}),[]);
@@ -88,6 +102,16 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
   // Never jump to the saved destination first.
   if(saved.current&&command.kind!=='enter'&&command.kind!=='exit')saved.current=null;
   if(command.seq!==handled.current){
+   if(persist10&&command.seq===0){
+    const v=view10();
+    if(v){
+     initial10.current=v;last10.current=v;handled.current=0;
+     controls.target.fromArray(v.target);camera.position.fromArray(v.eye);camera.up.fromArray(v.up).normalize();
+     perspective.zoom=v.zoom;perspective.updateProjectionMatrix();camera.lookAt(controls.target);camera.updateMatrixWorld();
+     preFocus.current=v.prior;controls.enabled=true;invalidate();return;
+    }
+    if(!topics.length)return;
+   }
    handled.current=command.seq;
    // Manual interruption of discovery leaves the camera at its actual current view.
    if(command.kind==='hold'){motion.current=null;tether.current=null;preFocus.current=null;controls.staticMoving=false;controls.enabled=true;onDone(command);invalidate();return;}
@@ -100,7 +124,7 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
     const {center:mapCenter,radius}=bounds(topics);const vfov=THREE.MathUtils.degToRad(perspective.fov)/2;
     const usableWidth=size.width>780?Math.max(size.width-(size.width>=1100?610:470),size.width*.38):size.width;
     const half=Math.min(vfov,Math.atan(Math.tan(vfov)*Math.max(.15,usableWidth/Math.max(1,size.height))));
-    to.target=mapCenter;const dir=from.position.clone().sub(from.target);if(dir.lengthSq()<.001)dir.set(.27,.2,1);
+    to.target=mapCenter;const dir=persist10?new THREE.Vector3(0,18,72):from.position.clone().sub(from.target);if(persist10)to.up.set(0,1,0);if(dir.lengthSq()<.001)dir.set(.27,.2,1);
     to.position=mapCenter.clone().add(dir.normalize().multiplyScalar(Math.min(510,radius/Math.sin(half)*1.12)));to.zoom=1;
    }else if(command.kind==='select'||command.kind==='focus'||command.kind==='unfocus'||command.kind==='enter'){
     center=displayed(command.topicId)?.clone()??null;
@@ -163,18 +187,46 @@ function CameraMotion({topics,command,controlsRef,onDone,paused,bodies,selectedI
     camera.lookAt(controls.target);invalidate();
    }
   }else tether.current=null;
+  if(persist10&&topics.length&&!saved.current&&command.kind!=='enter'){
+   const old=last10.current;
+   const initial=initial10.current;
+   const waiting=command.seq===0&&initial?.id&&!selectedId&&
+    camera.position.distanceToSquared(scratch.before.fromArray(initial.eye))<1e-8&&
+    camera.up.distanceToSquared(scratch.before.fromArray(initial.up))<1e-8;
+   if(!waiting&&(!old||old.id!==activeId||old.focus!==!!focusedId||old.zoom!==perspective.zoom||
+    camera.position.distanceToSquared(scratch.before.fromArray(old.eye))>1e-9||
+    camera.up.distanceToSquared(scratch.before.fromArray(old.up))>1e-9||
+    controls.target.distanceToSquared(scratch.before.fromArray(old.target))>1e-9)){
+    const snapshot=view10({eye:camera.position.toArray(),target:controls.target.toArray(),up:camera.up.toArray(),zoom:perspective.zoom,id:activeId,focus:!!focusedId,prior:preFocus.current});
+    if(snapshot){
+     last10.current=snapshot;pending10.current=true;
+     if(!timer10.current)timer10.current=window.setTimeout(flush10,350)
+    }
+   }
+  }
   camera.updateMatrixWorld();
  },-.9);return null;
 }
-function Sphere({artworkMaterials,hasArtwork,artworkKnown,topic,selected,focused,anyFocus,fadeBackground,fillLight,rimLight,backgroundOpacity,quality,ambient,bodies,scan,related,paused,locked,entering,onClickTopic,discoveryOverlay,ready,onReady}:{artworkMaterials:ArtworkMaterials;hasArtwork:boolean;artworkKnown:boolean;topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;fillLight:number;rimLight:number;backgroundOpacity:number;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;entering:boolean;discoveryOverlay?:ReactNode;ready:boolean;onReady:()=>void;onClickTopic:(id:string,x:number,y:number)=>void}){
+function Sphere({generation104,context103,artworkMaterials,hasArtwork,artworkKnown,topic,selected,focused,anyFocus,fadeBackground,fillLight,rimLight,backgroundOpacity,quality,ambient,bodies,scan,related,paused,locked,entering,onClickTopic,discoveryOverlay,ready,onReady}:{generation104?:Generation104;context103?:(id:string,x:number,y:number)=>void;artworkMaterials:ArtworkMaterials;hasArtwork:boolean;artworkKnown:boolean;topic:LearningTopic;selected:boolean;focused:boolean;anyFocus:boolean;fadeBackground:boolean;fillLight:number;rimLight:number;backgroundOpacity:number;quality:SceneQuality;ambient:boolean;bodies:Bodies;scan:RefObject<Scan>;related:boolean;paused:boolean;locked:boolean;entering:boolean;discoveryOverlay?:ReactNode;ready:boolean;onReady:()=>void;onClickTopic:(id:string,x:number,y:number)=>void}){
  const group=useRef<THREE.Group>(null),mesh=useRef<THREE.Mesh>(null),material=useRef<THREE.MeshStandardMaterial>(null),label=useRef<HTMLDivElement>(null);
  const {gl,camera,size,invalidate}=useThree();
  useEffect(()=>{const m=material.current;if(!m)return;artworkMaterials.set(topic.id,m);invalidate();return()=>{artworkMaterials.delete(topic.id);};},[artworkMaterials,topic.id,invalidate]);
  // Per-material uniforms keep the standard Three.js shader and its original colour map.
- const surfaceLight=useMemo(()=>({fill:{value:0},rim:{value:0},blend:{value:1},fromMap:{value:null as THREE.Texture|null},fromColor:{value:new THREE.Color()},hasFromMap:{value:0}}),[]);
+ const clock104=useRef({id:'',phase:'',since:0});
+ useEffect(()=>{
+  const clock=clock104.current;
+  if(clock.id!==(generation104?.id??'')||clock.phase!==(generation104?.phase??'')){
+   clock.id=generation104?.id??'';clock.phase=generation104?.phase??'';clock.since=performance.now()
+  }
+  invalidate();
+  if(!generation104||generation104.phase!=='painting'||paused)return;
+  const timer=window.setInterval(()=>{if(!document.hidden)invalidate()},125);
+  return ()=>window.clearInterval(timer)
+ },[generation104?.id,generation104?.phase,invalidate,paused]);
+ const surfaceLight=useMemo(()=>({reveal:{value:1},fill:{value:0},rim:{value:0},blend:{value:1},fromMap:{value:null as THREE.Texture|null},fromColor:{value:new THREE.Color()},hasFromMap:{value:0}}),[]);
  useEffect(()=>{const m=material.current;if(!m)return;const previous=m.onBeforeCompile,previousKey=m.customProgramCacheKey;
-  m.onBeforeCompile=shader=>{shader.uniforms.mywayFill=surfaceLight.fill;shader.uniforms.mywayRim=surfaceLight.rim;shader.uniforms.mywayBlend=surfaceLight.blend;shader.uniforms.mywayFromMap=surfaceLight.fromMap;shader.uniforms.mywayFromColor=surfaceLight.fromColor;shader.uniforms.mywayHasFromMap=surfaceLight.hasFromMap;shader.fragmentShader='uniform float mywayFill;\nuniform float mywayRim;\nuniform float mywayBlend;\nuniform sampler2D mywayFromMap;\nuniform vec3 mywayFromColor;\nuniform float mywayHasFromMap;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_MAP\nvec3 mywayPrior = mywayHasFromMap > 0.5 ? texture2D(mywayFromMap,vMapUv).rgb : mywayFromColor;\ndiffuseColor.rgb = mix(mywayPrior,diffuseColor.rgb,mywayBlend);\n#endif');shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * mywayFill;\nfloat mywayEdge = pow(1.0 - clamp(dot(normalize(normal),normalize(vViewPosition)),0.0,1.0),3.0);\noutgoingLight += vec3(mywayEdge * mywayRim);\n#include <opaque_fragment>');};
-  m.customProgramCacheKey=()=> 'myway-surface-light-v2';m.needsUpdate=true;invalidate();return()=>{m.onBeforeCompile=previous;m.customProgramCacheKey=previousKey;m.needsUpdate=true;};},[surfaceLight,invalidate]);
+  m.onBeforeCompile=shader=>{shader.uniforms.mywayReveal=surfaceLight.reveal;shader.uniforms.mywayFill=surfaceLight.fill;shader.uniforms.mywayRim=surfaceLight.rim;shader.uniforms.mywayBlend=surfaceLight.blend;shader.uniforms.mywayFromMap=surfaceLight.fromMap;shader.uniforms.mywayFromColor=surfaceLight.fromColor;shader.uniforms.mywayHasFromMap=surfaceLight.hasFromMap;shader.fragmentShader='uniform float mywayReveal;\nuniform float mywayFill;\nuniform float mywayRim;\nuniform float mywayBlend;\nuniform sampler2D mywayFromMap;\nuniform vec3 mywayFromColor;\nuniform float mywayHasFromMap;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_MAP\nvec3 mywayPrior = mywayHasFromMap > 0.5 ? texture2D(mywayFromMap,vMapUv).rgb : mywayFromColor;\ndiffuseColor.rgb = mix(mywayPrior,diffuseColor.rgb,mywayBlend);\n#endif');shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * mywayFill;\nfloat mywayEdge = pow(1.0 - clamp(dot(normalize(normal),normalize(vViewPosition)),0.0,1.0),3.0);\noutgoingLight += vec3(mywayEdge * mywayRim);\nif(mywayReveal<1.0){\nfloat edge104 = mix(-1.14,1.14,mywayReveal);\nfloat amount104 = 1.0-smoothstep(edge104-0.13,edge104+0.13,normal.y);\nvec3 violet104 = mix(vec3(0.12,0.055,0.32),vec3(0.53,0.38,0.94),clamp(0.48+normal.y*0.31-normal.x*0.21+normal.z*0.20,0.0,1.0));\noutgoingLight = mix(violet104,outgoingLight,amount104);\n}\n#include <opaque_fragment>');};
+  m.customProgramCacheKey=()=> 'myway-surface-light-v3';m.needsUpdate=true;invalidate();return()=>{m.onBeforeCompile=previous;m.customProgramCacheKey=previousKey;m.needsUpdate=true;};},[surfaceLight,invalidate]);
  const initial=useRef<LearningTopic['position']>([...topic.position]);
  const target=useMemo(()=>vector(topic),[topic.position]);
  const current=useRef(vector(topic));const shown=useRef(vector(topic));
@@ -209,7 +261,15 @@ function Sphere({artworkMaterials,hasArtwork,artworkKnown,topic,selected,focused
   mesh.current.scale.setScalar(bodyRadius.current);const body=bodies.get(topic.id);if(body){body.radius=bodyRadius.current;body.active=selected||focused;}
   const desiredOpacity=fadeBackground&&anyFocus&&!focused?backgroundOpacity/100:1;
   opacity.current+=(desiredOpacity-opacity.current)*damp(dt,8);if(Math.abs(desiredOpacity-opacity.current)<.003)opacity.current=desiredOpacity;else anim=true;
-  const mat=material.current;const neutral=topic.source==='learner'&&!!topic.activeExperienceId&&(!artworkKnown||hasArtwork);mat.opacity=opacity.current;mat.color.set(mat.map?'#ffffff':neutral?'#777777':selected?'#ddd6fe':'#b7a8ee');mat.emissive.set(mat.map||neutral?'#000000':focused?'#a78bfa':selected?'#8b5cf6':'#4c3f73');mat.emissiveIntensity=mat.map||neutral?0:focused?.42:selected?.28:.12;const transition=mat.userData.artworkTransition;const amount=transition?THREE.MathUtils.clamp((performance.now()-transition.started)/900,0,1):1;surfaceLight.blend.value=amount*amount*(3-2*amount);surfaceLight.fromMap.value=transition?.from??mat.map;surfaceLight.hasFromMap.value=transition?.from?1:0;if(transition)surfaceLight.fromColor.value.copy(transition.color);if(amount<1)anim=true;const light=lightingFor(mat.map?.userData.artworkLuminance??.25,fillLight,rimLight);surfaceLight.fill.value=mat.map?light.fill:0;surfaceLight.rim.value=mat.map?light.rim:0;const transparent=opacity.current<.999;
+  const mat=material.current;mat.opacity=opacity.current;mat.color.set(mat.map?'#ffffff':selected?'#ddd6fe':'#b7a8ee');mat.emissive.set(mat.map?'#000000':focused?'#a78bfa':selected?'#8b5cf6':'#4c3f73');mat.emissiveIntensity=mat.map?0:focused?.42:selected?.28:.12;const transition=mat.userData.artworkTransition;const amount=transition?THREE.MathUtils.clamp((performance.now()-transition.started)/900,0,1):1;surfaceLight.blend.value=amount*amount*(3-2*amount);surfaceLight.fromMap.value=transition?.from??mat.map;surfaceLight.hasFromMap.value=transition?.from?1:0;if(transition)surfaceLight.fromColor.value.copy(transition.color);if(amount<1)anim=true;const light=lightingFor(mat.map?.userData.artworkLuminance??.25,fillLight,rimLight);surfaceLight.fill.value=mat.map?light.fill:0;surfaceLight.rim.value=mat.map?light.rim:0;const transparent=opacity.current<.999;
+  const reduced104=(!!generation104||surfaceLight.reveal.value<1)&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const progress104=generation104?(mat.map?reveal104(generation104.phase,generation104.started104?Date.now()-generation104.started104:performance.now()-clock104.current.since,generation104.expected104):0):1;
+  const reveal=surfaceLight.reveal;
+  if(generation104)reveal.value=reduced104?(progress104>0?.5:0):progress104;
+  else if(reveal.value<1){
+   reveal.value=reduced104?1:Math.min(1,reveal.value+Math.min(.1,dt)*1.8);
+   if(reveal.value<1)anim=true
+  }
   if(mat.transparent!==transparent){mat.transparent=transparent;mat.needsUpdate=true;}
   if(anim)invalidate();
  },-2);
@@ -228,7 +288,7 @@ function Sphere({artworkMaterials,hasArtwork,artworkKnown,topic,selected,focused
    // Direct adaptation of original TopicLabel: view drag, screen/ray occlusion,
    // distance-relative fade, active close-up redundancy and eased opacity.
    const force=!!scan.current.labelIds?.has(topic.id)&&(scan.current.dragging||performance.now()<scan.current.until);
-   const show=projected.z>-1&&projected.z<1&&!entering&&!(prominent&&screenRadius>=44)&&(!scan.current.dragging||force);
+   const show=projected.z>-1&&projected.z<1&&!entering&&(!!generation104||!(prominent&&screenRadius>=44))&&(!scan.current.dragging||force);
    let occlusion=0;
    if(show&&distance>.001){const x=projected.x*size.width/2,y=projected.y*size.height/2+offset;
     const ray=scratch.ray.copy(shown.current).sub(camera.position).multiplyScalar(1/distance);
@@ -263,8 +323,8 @@ function Sphere({artworkMaterials,hasArtwork,artworkKnown,topic,selected,focused
  const readyMarker=useRef<HTMLButtonElement>(null);
  const click=(e:ThreeEvent<MouseEvent>)=>{if(e.nativeEvent.button!==0)return;e.stopPropagation();if(!locked&&e.delta<=8)onClickTopic(topic.id,e.nativeEvent.clientX,e.nativeEvent.clientY);};
  return <><primitive object={trail.line}/><group ref={group} position={initial.current}>
-  <mesh ref={mesh} renderOrder={10} scale={baseRadius*.58} onClick={click} onPointerOver={e=>{e.stopPropagation();gl.domElement.style.cursor='pointer';}} onPointerOut={()=>{gl.domElement.style.cursor='default';}}>
-   <sphereGeometry args={[1,QUALITY[quality].segments,QUALITY[quality].segments]}/><meshStandardMaterial ref={material} color={topic.source==='learner'&&topic.activeExperienceId&&(!artworkKnown||hasArtwork)?'#777777':selected?'#ddd6fe':'#b7a8ee'} emissive={topic.source==='learner'&&topic.activeExperienceId&&(!artworkKnown||hasArtwork)?'#000000':focused?'#a78bfa':selected?'#8b5cf6':'#4c3f73'} emissiveIntensity={topic.source==='learner'&&topic.activeExperienceId&&(!artworkKnown||hasArtwork)?0:focused?.42:selected?.28:.12} roughness={.88} metalness={0} opacity={1} depthWrite depthTest/>
+  <mesh ref={mesh} renderOrder={10} scale={baseRadius*.58} onContextMenu={e=>{if(!context103)return;e.stopPropagation();e.nativeEvent.preventDefault();context103(topic.id,e.nativeEvent.clientX,e.nativeEvent.clientY)}} onClick={click} onPointerOver={e=>{e.stopPropagation();gl.domElement.style.cursor='pointer';}} onPointerOut={()=>{gl.domElement.style.cursor='default';}}>
+   <sphereGeometry args={[1,QUALITY[quality].segments,QUALITY[quality].segments]}/><meshStandardMaterial ref={material} color={selected?'#ddd6fe':'#b7a8ee'} emissive={focused?'#a78bfa':selected?'#8b5cf6':'#4c3f73'} emissiveIntensity={focused?.42:selected?.28:.12} roughness={.88} metalness={0} opacity={1} depthWrite depthTest/>
    {(selected||focused)&&<mesh scale={1.025} renderOrder={9} raycast={()=>null}><sphereGeometry args={[1,32,32]}/><meshBasicMaterial color='#b9d9f4' side={THREE.BackSide} transparent opacity={.34} depthWrite={false}/></mesh>}
   </mesh>
   <Html center position={[0,0,0]} style={{pointerEvents:'none'}} zIndexRange={[20,0]}><div ref={label} style={{opacity:0}} className={`mw2-sphere-label${selected||focused?' mw2-sphere-label-selected':''}`}>{topic.title}</div></Html>
@@ -434,7 +494,7 @@ function ClickSequenceInput({pending,onFollowup,locked}:{pending:RefObject<Click
   return()=>{window.removeEventListener('pointerdown',pointerDown,true);window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);surface.removeEventListener('wheel',cancel,true);surface.removeEventListener('click',click,true);cancel();};
  },[gl,events.connected,locked,pending]);return null;
 }
-export function SpaceScene({artworkKnown,artwork,artworkToken,topics,edges,selectedId,focusedId,selectedRootId,command,locked,paused,quality,ambient,fadeBackground,fillLight,rimLight,backgroundOpacity,onAction,onChooseRoot,onDone,discoveryOverlay,readyTopicIds,onReadyTopic}:{artworkKnown:boolean;artwork:ArtworkCatalog;artworkToken?:string;topics:LearningTopic[];edges:RootEdge[];selectedId:string|null;focusedId:string|null;selectedRootId:string|null;command:CameraCommand;locked:boolean;paused:boolean;quality:SceneQuality;ambient:boolean;fadeBackground:boolean;fillLight:number;rimLight:number;backgroundOpacity:number;onAction:(id:string,action:'select'|'focus'|'enter')=>void;onChooseRoot:(id:string)=>void;onDone:(command:CameraCommand)=>void;discoveryOverlay?:{topicId:string;node:ReactNode};readyTopicIds:string[];onReadyTopic:(id:string)=>void}){
+export function SpaceScene({generation104,context103,persist10=false,artworkKnown,artwork,artworkToken,topics,edges,selectedId,focusedId,selectedRootId,command,locked,paused,quality,ambient,fadeBackground,fillLight,rimLight,backgroundOpacity,onAction,onChooseRoot,onDone,discoveryOverlay,readyTopicIds,onReadyTopic}:{generation104?:Generation104;context103?:(id:string,x:number,y:number)=>void;persist10?:boolean;artworkKnown:boolean;artwork:ArtworkCatalog;artworkToken?:string;topics:LearningTopic[];edges:RootEdge[];selectedId:string|null;focusedId:string|null;selectedRootId:string|null;command:CameraCommand;locked:boolean;paused:boolean;quality:SceneQuality;ambient:boolean;fadeBackground:boolean;fillLight:number;rimLight:number;backgroundOpacity:number;onAction:(id:string,action:'select'|'focus'|'enter')=>void;onChooseRoot:(id:string)=>void;onDone:(command:CameraCommand)=>void;discoveryOverlay?:{topicId:string;node:ReactNode};readyTopicIds:string[];onReadyTopic:(id:string)=>void}){
  const artworkMaterials=useRef<ArtworkMaterials>(new Map());
  const controlsRef=useRef<Controls|null>(null),bodies=useRef<Bodies>(new Map()),scan=useRef<Scan>({dragging:false,until:0});
  const pending=useRef<ClickSequence|null>(null);const actionRef=useRef(onAction);actionRef.current=onAction;
@@ -453,9 +513,10 @@ export function SpaceScene({artworkKnown,artwork,artworkToken,topics,edges,selec
   <TrackballControls ref={controlsRef} makeDefault noPan minDistance={.06} maxDistance={520} rotateSpeed={3.2} zoomSpeed={1.2} dynamicDampingFactor={.11} staticMoving={false}/>
   <ClickSequenceInput pending={pending} onFollowup={onClickTopic} locked={locked}/>
   <WakeOnInput paused={paused} ambient={ambient} controlsRef={controlsRef} scan={scan}/>
-  <CameraMotion topics={topics} command={command} controlsRef={controlsRef} onDone={onDone} paused={paused} bodies={bodies.current} selectedId={selectedId} focusedId={focusedId}/>
-  {topics.map(topic=><Sphere key={topic.id} artworkKnown={artworkKnown} hasArtwork={!!(topic.activeExperienceId&&artwork[topic.activeExperienceId])} artworkMaterials={artworkMaterials.current} topic={topic} selected={selectedId===topic.id} focused={focusedId===topic.id} anyFocus={focusedId!==null} fadeBackground={fadeBackground} fillLight={fillLight} rimLight={rimLight} backgroundOpacity={backgroundOpacity} quality={quality} ambient={ambient} bodies={bodies.current} scan={scan} related={related.has(topic.id)} paused={paused} locked={locked} entering={locked&&command.kind==='enter'} onClickTopic={onClickTopic} ready={readyTopicIds.includes(topic.id)} onReady={()=>onReadyTopic(topic.id)} discoveryOverlay={discoveryOverlay?.topicId===topic.id?discoveryOverlay.node:undefined}/>)}
+  <CameraMotion persist10={persist10} topics={topics} command={command} controlsRef={controlsRef} onDone={onDone} paused={paused} bodies={bodies.current} selectedId={selectedId} focusedId={focusedId}/>
+  {topics.map(topic=><Sphere generation104={generation104&&(topic.activeExperienceId===generation104.topic||topic.id==='local-'+generation104.topic)?generation104:undefined} context103={context103} key={topic.id} artworkKnown={artworkKnown} hasArtwork={!!(topic.activeExperienceId&&artwork[topic.activeExperienceId])} artworkMaterials={artworkMaterials.current} topic={topic} selected={selectedId===topic.id} focused={focusedId===topic.id} anyFocus={focusedId!==null} fadeBackground={fadeBackground} fillLight={fillLight} rimLight={rimLight} backgroundOpacity={backgroundOpacity} quality={quality} ambient={ambient} bodies={bodies.current} scan={scan} related={related.has(topic.id)} paused={paused} locked={locked} entering={locked&&command.kind==='enter'} onClickTopic={onClickTopic} ready={readyTopicIds.includes(topic.id)} onReady={()=>onReadyTopic(topic.id)} discoveryOverlay={discoveryOverlay?.topicId===topic.id?discoveryOverlay.node:undefined}/>)}
   <ArtworkTextures topics={topics} catalog={artwork} token={artworkToken} materials={artworkMaterials.current} bodies={bodies.current} quality={quality} selectedId={selectedId} focusedId={focusedId} paused={paused}/>
   <RelationshipLayer edges={edges} topics={topics} bodies={bodies.current} scan={scan} active={focusedId??selectedId} anyFocus={focusedId!==null} selectedRootId={selectedRootId} paused={paused} locked={locked} onChoose={id=>{clearClickSequence(pending);onChooseRoot(id);}}/>
  </Canvas>;
 }
+

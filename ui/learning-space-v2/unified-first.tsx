@@ -1,21 +1,20 @@
 'use client';
+import {route104,generation104,type Generation104} from './reveal104.mjs';
 import {shortTopicTitle} from './topic-labels.mjs';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {TopicBrowser} from './model-a2-panel';
 import styles from './space.module.css';
 const isolated=()=>typeof window!=='undefined'&&new URLSearchParams(location.search).get('cf')==='1';
 const host=isolated()?'http://127.0.0.1:3004':'http://127.0.0.1:3006';
 type Route={topic:string;title:string;reason:string;routeId:string;rule?:string;signals?:{title:string;anchors:number;similarity:number}[];engine?:string;ms?:number};
-type Original={description?:string;chapterTitle?:string;id:string;title:string;live?:boolean};
 
 type Row={source:string;at:number;question:string;answer:string;topic?:string;reason?:string;excerpt?:boolean};
 type Preview={priorVisual?:{revision?:string;style:string;renderer:string;phrases:number;status:string;reference?:string;shots:{jpeg:string;i:number;t:number}[];paletteHints:string[]}|null;retrieval?:{engine:string;insights:{id:string;selected?:boolean;semantic:number;overlap:string[];reason:string}[];cache?:{hits:number;misses:number}};personalization?:{shared?:{hint:string}|null;discovery?:{id:string}|null;brief:string|null;picks:{id:string}[]};packet:object;rows:Row[];mode:string;available:number;fingerprint:string;bytes:number;previewMs:number};
-type OldTurn={created_at?:string;message?:string;transcript?:{text:string}[]};
 type Chapter={id:string;question:string;format:string};
 type Sphere={linked?:boolean;id:string;title:string;description:string;chapterTitle:string;chapterCount:number;latestArtifactId:string;chapters:Chapter[]};
-type Reply={continuity?:{mode:string;reason:string;reference:string;extraReservationUSD:number};linked?:boolean;id:string;topic:string;title:string;text?:string;phase:string;usd:number;error?:string};
+type Reply={started104?:number;expected104?:number;question?:string;continuity?:{mode:string;reason:string;reference:string;extraReservationUSD:number};linked?:boolean;id:string;topic:string;title:string;text?:string;phase:string;usd:number;error?:string};
 type Observation={topic:string;at:number;pending?:boolean;id:string;title:string;input:string;status:string;elapsedMs?:number;metrics?:{usd:number};notes?:Array<{kind:string;confidence:string;source:string;quote:string;claim:string;proposal:string;next:string}>};
-type Snapshot={a2Card?:(import('./a2-sidebar').Probe&{topic?:string})|null;a2Working?:boolean;a1Usage?:{usd:number;calls:number;unknown:number};observing?:string|null;catalog:Sphere[];active:string|null;locked:boolean;latest:Reply|null};
+type Snapshot={queued983?:string|null;a2Card?:(import('./a2-sidebar').Probe&{topic?:string})|null;a2Working?:boolean;a1Usage?:{usd:number;calls:number;unknown:number};observing?:string|null;catalog:Sphere[];active:string|null;locked:boolean;latest:Reply|null};
 type Config=Snapshot&{environments?:Record<string,string>;token:string;voices:Record<string,string>;coreHash:string|null;master:string};
 const empty:Sphere[]=[];
 export const inConversation=()=>typeof window!=='undefined'&&location.origin==='http://127.0.0.1:3001'&&new URLSearchParams(location.search).get('cf')==='1';
@@ -40,11 +39,10 @@ export function ConversationPlayer({id,exit,active=true,onPrepared}:{id:string;e
  },[exit,active,id,onPrepared]);
  return <div className={styles.replayBody} style={{position:'fixed',inset:0,zIndex:5000,width:'100vw',height:'100dvh',background:'#000'}}><button type="button" onClick={exit} style={{position:'absolute',top:10,left:10,zIndex:2,padding:'8px 12px',borderRadius:12,background:'#111323cc',color:'#fff',border:'1px solid #ffffff30'}}>‹ Back</button><iframe ref={frame} className={styles.replayFrame} title="Conversation First playback" allowFullScreen src={host+'/?id='+encodeURIComponent(id)+(isolated()?'':'&warm941=1')+(capture91?'&visualMemory=1':'')}/></div>
 }
-export function useConversationFirst(original:Original[],token?:string){
+export function useConversationFirst(){
  const [solo,setSolo]=useState(false);
  const [include,setInclude]=useState(true);
  const [shareFrame,setShareFrame]=useState(false);
- const [earlier,setEarlier]=useState<{id:string;rows:Row[];ms?:number;error?:string}>();
  const [enabled,setEnabled]=useState(false),[cfg,setCfg]=useState<Config>(),[state,setState]=useState<Snapshot>();
  const [environment,setEnvironment]=useState('hd-2d');
  const labels:Record<string,string>={'hd-2d':'Pixel Grove · HD-2D',blueprint:'Blueprint',impasto:'Impasto',newsreel:'Newsreel',native:'Native 3D'};
@@ -54,6 +52,7 @@ export function useConversationFirst(original:Original[],token?:string){
  const [receipt,setReceipt]=useState<{id:string;route:Route;preview?:Preview}>();
  const checkFrame=useRef<HTMLIFrameElement>(null),sending=useRef(false);
  const pendingFilm=useRef<string|null>(null);
+ const [preparing104,setPreparing104]=useState<Generation104|null>(null);
  const [completed,setCompleted]=useState<Reply|null>(null);
  useEffect(()=>{
   if(solo||!state)return;
@@ -64,16 +63,13 @@ export function useConversationFirst(original:Original[],token?:string){
   if(r.phase==='failed'||r.phase==='clarify')pendingFilm.current=null;
  },[solo,state]);
  const latest=state?.latest,clarify=latest?.phase==='clarify'&&latest.id!==ignored?latest:null;
- const items=state?.catalog??empty;
+ const items=useMemo(()=>solo?(state?.catalog??empty):(state?.catalog??empty).filter(t=>!t.linked&&t.chapters.length>0),[state?.catalog,solo]);
  const target=clarify?.topic??topic;
- const link=solo?undefined:original.find(t=>t.id===target);
- const destinations=solo?items:[...original,...items.filter(t=>!t.linked&&!original.some(o=>o.id===t.id))];
+ const destinations=items;
  const [timeline,setTimeline]=useState<Row[]>([]);
  const [readError,setReadError]=useState('');
  const [restored,setRestored]=useState(false);
  const touched=useRef(false);
- const prepared=earlier?.id===target?earlier:undefined;
- const shared=!solo&&include&&!!link?.live;
  useEffect(()=>{
   if(!cfg||solo||touched.current||restored||clarify)return;
   let prior:string|null=null;
@@ -81,32 +77,23 @@ export function useConversationFirst(original:Original[],token?:string){
   if(!prior||destinations.some(t=>t.id===prior)){
    setRestored(true);if(prior)setTopic(prior);
   }
- },[cfg,solo,original,items,clarify,restored]);
+ },[cfg,solo,items,clarify,restored]);
  function remember(id:string){
   touched.current=true;setRestored(true);setTopic(id);
   if(!solo)try{localStorage.setItem('myway-6354-topic',id)}catch{}
  }
  useEffect(()=>{
-  setEarlier(undefined);setTimeline([]);setReadError('');
+  setTimeline([]);setReadError('');
   if(!cfg||solo||!target)return;
   let alive=true;
-  const start=performance.now(),ctrl=new AbortController(),limit=setTimeout(()=>ctrl.abort(),12000);
   call('history?topic='+encodeURIComponent(target),cfg.token).then(rows=>{if(alive)setTimeline(rows)}).catch(()=>{if(alive)setReadError('Conversation timeline unavailable.')});
-  if(shared&&token){
-   fetch('http://127.0.0.1:8880/live/journey-history?experience='+encodeURIComponent(target),{headers:{'x-myway-live-token':token},signal:ctrl.signal})
-    .then(async res=>{
-     const data=await res.json();if(!res.ok||data.experience_id!==target)throw Error();
-     const rows:Row[]=(data.turns as OldTurn[]).map(t=>({topic:target,source:'Learning Space',at:Date.parse(t.created_at||'')||0,question:t.message?.trim()??'',answer:t.transcript?.map(c=>c.text).join(' ').trim()??''})).filter(t=>t.question||t.answer);
-     if(alive)setEarlier({id:target,rows,ms:performance.now()-start});
-    }).catch(()=>{if(alive)setEarlier({id:target,rows:[],error:'Original history unavailable. Try again or switch memory off.'})});
-  }
-  return ()=>{alive=false;clearTimeout(limit);ctrl.abort()};
- },[shared,token,target,cfg,solo,latest?.id,latest?.phase]);
- const combined=[...(shared?prepared?.rows??[]:[]),...timeline].sort((a,b)=>a.at-b.at);
+  return ()=>{alive=false};
+ },[target,cfg,solo,latest?.id,latest?.phase]);
+ const combined=[...timeline].sort((a,b)=>a.at-b.at);
  const busy=!!state?.active||waiting||routing;
- const canSend=!!cfg&&!busy&&!state?.observing&&!state?.locked&&!testing&&(format==='canvas'||!!tested);
+ const canSend=!!cfg&&!busy&&!state?.queued983&&!state?.locked&&!testing&&(format==='canvas'||!!tested);
  const [connection,setConnection]=useState(''),[choices,setChoices]=useState<{id:string;topic:string;at:number;title:string;phase:string}[]>([]);
- const phase=connection||error||(routing?'Finding the right topic…':state?.observing?'Film saved · A1 working before next send…':state?.locked?'Billing unresolved. Check usage before sending.':waiting?'Submitting…':busy?(latest?.phase==='painting'?'Preparing film and narration…':'Considering your question…'):clarify?'Reply in the message box.':testing?'Checking 3D…':!cfg?'Connecting…':format==='three'&&!tested?'Run the free 3D check.':latest?.phase==='failed'?'Stopped. See MyWay for details.':latest?.phase==='saved'?'Saved · Double-click a sphere to enter.':'Ready · Send starts generation · US$0.50 estimated limit');
+ const phase=connection||error||(routing?'Finding the right topic…':state?.queued983?'Finishing two background assessments…':state?.locked?'Billing unresolved. Check usage before sending.':waiting?'Submitting…':busy?(latest?.phase==='painting'?'Preparing film and narration…':'Considering your question…'):clarify?'Reply in the message box.':state?.observing?'A1 working in the background · Ready to send.':testing?'Checking 3D…':!cfg?'Connecting…':format==='three'&&!tested?'Run the free 3D check.':latest?.phase==='failed'?'Stopped. See MyWay for details.':latest?.phase==='saved'?'Saved · Double-click a sphere to enter.':'Ready · Send starts generation · US$0.50 estimated limit');
  useEffect(()=>{
   if(location.origin!=='http://127.0.0.1:3001'||new URLSearchParams(location.search).get('legacy')==='1'&&!isolated())return;
   setSolo(isolated());
@@ -180,43 +167,16 @@ export function useConversationFirst(original:Original[],token?:string){
  const routingRef=useRef(false);
  async function send(text:string,clear:()=>void){
   if(!text.trim()||!canSend||!cfg||routingRef.current||sending.current)return;
+  const sent98=Date.now(),start98=performance.now();
   const newTopic=forceNew&&!clarify&&!solo;
   routingRef.current=true;touched.current=true;setRouting(true);setError('');
   try{
    const candidates=destinations.map(t=>({id:t.id,title:t.title,description:t.description?.slice(0,480),chapterTitle:t.chapterTitle?.slice(0,160),recentAt:0}));
-   if(!solo&&!clarify&&!newTopic&&token&&/\byesterday\b/i.test(text)&&/\b(?:discussed|talked about|back to|revisit|return to|continue|previous|pick up|covered|learned|left off|discuss|learn|talk about|cover)\b/i.test(text)){
-    const day=new Date();day.setDate(day.getDate()-1);
-    const liveIds=new Set(original.filter(t=>t.live).map(t=>t.id));
-    const queue=candidates.filter(t=>liveIds.has(t.id));
-    const signal=AbortSignal.timeout(3500);
-    await Promise.all(Array.from({length:3},async()=>{
-     while(queue.length&&!signal.aborted){
-      const row=queue.shift();if(!row)return;
-      try{
-       const response=await fetch('http://127.0.0.1:8880/live/journey-history?experience='+encodeURIComponent(row.id),{headers:{'x-myway-live-token':token},signal});
-       const result=await response.json();
-       if(response.ok&&result.experience_id===row.id)for(const t of result.turns as OldTurn[]){
-        const at=Date.parse(t.created_at||'');
-        if(Number.isFinite(at)&&new Date(at).toDateString()===day.toDateString())row.recentAt=Math.max(row.recentAt,at);
-       }
-      }catch{}
-     }
-    }));
-   }
    const route:Route=solo?{topic:clarify?.topic||topic,title:clarify?.title||'Isolated lab',reason:'Conversation',routeId:''}:
     await call('route',cfg.token,{text,newTopic,visualFollow:include,current:topic,parent:clarify?.id,items:candidates});
-   const match=solo?undefined:original.find(t=>t.id===route.topic);
-   if(clarify?.linked&&!match)throw Error('Waiting for the original sphere. Try again after the catalog connects.');
-   const read=performance.now();
-   let context:Row[]=[];
-   if(include&&match?.live){
-    if(!token)throw Error('Waiting for Learning Space history. Try again or turn off memory in Generation settings.');
-    const res=await fetch('http://127.0.0.1:8880/live/journey-history?experience='+encodeURIComponent(route.topic),{headers:{'x-myway-live-token':token},signal:AbortSignal.timeout(12000)});
-    const data=await res.json();
-    if(!res.ok||data.experience_id!==route.topic)throw Error('History unavailable. Try again or turn off memory in Generation settings.');
-    context=(data.turns as OldTurn[]).map(t=>({topic:route.topic,source:'Learning Space',at:Date.parse(t.created_at||'')||0,question:t.message?.trim().slice(0,1200)||'',answer:t.transcript?.map(c=>c.text).join(' ').trim().slice(0,3000)||''})).filter(t=>t.question&&t.answer);
-   }
-   const packet={text,shareFrame:include&&format==='canvas'&&shareFrame,routeId:route.routeId,topic:route.topic,linked:match?.title,parent:clarify?.id,context,contextConsent:!!context.length,mode:include?'auto':'off',readMs:context.length?performance.now()-read:undefined};
+   const id=crypto.randomUUID();
+   if(!solo){setCompleted(null);setPreparing104(route104(id,route))}
+   const packet={text,shareFrame:include&&format==='canvas'&&shareFrame,routeId:route.routeId,topic:route.topic,parent:clarify?.id,context:[],contextConsent:false,mode:include?'auto':'off'};
    let preview:Preview|undefined;
    if(!solo){
     const started=performance.now();
@@ -224,14 +184,14 @@ export function useConversationFirst(original:Original[],token?:string){
     if(!result?.fingerprint||result.mode!==packet.mode)throw Error('Memory changed. Message not submitted.');
     preview={...result,packet,previewMs:performance.now()-started};
    }
-   const id=crypto.randomUUID();
+
    sending.current=true;setWaiting(true);setRouting(false);pendingFilm.current=id;
    const accepted=()=>{
     clear();setForceNew(false);setReceipt({id,route,preview});
     if(route.topic)remember(route.topic);
    };
    try{
-   await call('start',cfg.token,{id,...packet,observe:!solo,autoA2:!solo&&preview?.mode==='auto',fingerprint:preview?.fingerprint,previewMs:preview?.previewMs,title:route.title,format,voice,cap:.5,confirm:true,tested,environment,referenceOK:format==='canvas'?(cfg.environments?.[environment]??cfg.master):undefined});
+   await call('start',cfg.token,{id,...packet,historyReuse981:false,sent98,pre98:performance.now()-start98,observe:!solo,autoA2:!solo&&preview?.mode==='auto',fingerprint:preview?.fingerprint,previewMs:preview?.previewMs,title:route.title,format,voice,cap:.5,confirm:true,tested,environment,referenceOK:format==='canvas'?(cfg.environments?.[environment]??cfg.master):undefined});
     accepted();
     setState(old=>old?{...old,latest:null,active:id}:old);
    }catch(e){
@@ -242,7 +202,7 @@ export function useConversationFirst(original:Original[],token?:string){
     }catch{setCfg(undefined);setError('Unknown submission status. Reload to check before retrying.')}
    }finally{sending.current=false;setWaiting(false)}
   }catch(e){setError(e instanceof Error?e.message:'Unable to prepare message. Draft retained.')}
-  finally{routingRef.current=false;setRouting(false)}
+  finally{setPreparing104(null);routingRef.current=false;setRouting(false)}
  }
  const preview=receipt?.preview;
  const field={width:'100%',padding:8,background:'#19192d',border:'1px solid #565078',borderRadius:7};
@@ -260,7 +220,7 @@ export function useConversationFirst(original:Original[],token?:string){
  const label={cursor:'pointer',color:'#ded6ff',fontWeight:500};
  const panel=<section className={styles.conversation} style={{gap:0}}>
   <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:12}}><h2 style={{margin:0}}>MyWay</h2><small style={{color:'#b2d9ff'}}>{format==='three'?'Native 3D':labels[environment]}</small></div>
-  {latest&&latest.id!==ignored?<div style={{marginBottom:12}}><strong>{shortTopicTitle(latest.title||'')}</strong>
+  {latest&&latest.id!==ignored?<div style={{marginBottom:12}}><strong>{latest.phase==='teacher'&&latest.title==='Untitled topic'?'Preparing your answer…':shortTopicTitle(latest.title||'')}</strong>
    {latest.text&&<p style={{whiteSpace:'pre-wrap',maxHeight:'32vh',overflow:'auto',lineHeight:1.6}}>{latest.text}</p>}
    {latest.error&&<p role="alert">{latest.error}</p>}</div>:<p>Ask a question below. MyWay will find the topic.</p>}
   {(error||connection||busy||clarify||!cfg)&&<p role="status">{phase}</p>}
@@ -276,7 +236,7 @@ export function useConversationFirst(original:Original[],token?:string){
    {!solo&&include&&<small>Same-topic follow-ups may send short scene notes, up to three recent edit requests from the active branch and narration excerpts to the teacher and visual model. The visual model may also receive color and camera hints.</small>}
    {!solo&&include&&format==='canvas'&&<label><input type="checkbox" checked={shareFrame} onChange={e=>setShareFrame(e.target.checked)}/> Allow one prior canvas snapshot for visual continuity this session</label>}
   </fieldset></details>
-   {receipt&&<details><summary>Last send · {shortTopicTitle((latest?.id===receipt.id&&latest.title)||receipt.route.title||'')}</summary><p>{receipt.route.topic?'Existing sphere':'New sphere'} · {receipt.route.reason}</p>
+   {receipt&&<details><summary>Last send · {shortTopicTitle((latest?.id===receipt.id&&latest.title!=='Untitled topic'&&latest.title)||(receipt.route.topic?receipt.route.title:'New topic'))}</summary><p>{receipt.route.topic?'Existing sphere':'New sphere'} · {receipt.route.reason}</p>
    <small>{receipt.route.engine||'Local'} · {receipt.route.ms??0} ms</small>
    {!!receipt.route.signals?.length&&<details><summary>Closest topics</summary>{receipt.route.signals.map((s,i)=><p key={i}>{shortTopicTitle(s.title)} · {s.anchors} title matches{receipt.route.engine?.startsWith('MiniLM')?' · similarity '+s.similarity.toFixed(2):''}</p>)}</details>}
    {preview&&<><p>{preview.mode==='auto'?'Topic memory':'Memory off'} · {preview.rows.length} of {preview.available} exchanges · {Math.round(preview.previewMs)} ms</p>
@@ -296,7 +256,7 @@ export function useConversationFirst(original:Original[],token?:string){
   <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:170,overflow:'auto'}}>{preview.personalization.brief}</pre></details>}
    </details>}
   {!solo&&<details style={line}><summary style={label}>History &amp; export</summary>
-   {target&&<details style={{marginTop:10}}><summary style={label}>Recent topic ({combined.length})</summary><div style={{maxHeight:300,overflow:'auto'}}>{combined.map((t,i)=><div key={i}><small>{t.source} {t.at?new Date(t.at).toLocaleString():''}</small><p><strong>{t.question}</strong></p><p style={{whiteSpace:'pre-wrap'}}>{t.answer}</p></div>)}</div>{readError||prepared?.error}</details>}
+   {target&&<details style={{marginTop:10}}><summary style={label}>Recent topic ({combined.length})</summary><div style={{maxHeight:300,overflow:'auto'}}>{combined.map((t,i)=><div key={i}><small>{t.source} {t.at?new Date(t.at).toLocaleString():''}</small><p><strong>{t.question}</strong></p><p style={{whiteSpace:'pre-wrap'}}>{t.answer}</p></div>)}</div>{readError}</details>}
    {latest&&<p>Answer and film · estimated US$ {latest.usd.toFixed(5)}</p>}
    <select style={field} aria-label="Journey to export" value={choice||choices[0]?.id||''} onChange={e=>setChoice(e.target.value)}>
     {choices.map(t=><option key={t.id} value={t.id}>{new Date(t.at).toLocaleString()} · {shortTopicTitle(t.title||'')}</option>)}</select>
@@ -325,7 +285,8 @@ export function useConversationFirst(original:Original[],token?:string){
   const result=await call('a2-response',cfg.token,{id,revision,action,answer,selection});
   setState(old=>old&&old.a2Card?.id===id?{...old,a2Card:result.card}:old);
  }
- return {a2Card,respondA2,enabled,solo,thought,completed,runningId:state?.active,a1Usage:state?.a1Usage,observing:state?.observing,chooseEnvironment,currentEnvironment:format==='three'?'native':environment,environmentLocked:busy||testing,composerEnvironment,observations,serviceToken:cfg?.token,panel,send,webglCheck,items,canSend,busy,phase};
+ const work104=solo?null:generation104(preparing104,state?.active,latest,receipt);
+ return {work104,a2Card,respondA2,enabled,solo,thought,completed,runningId:state?.active,a1Usage:state?.a1Usage,observing:state?.observing,chooseEnvironment,currentEnvironment:format==='three'?'native':environment,environmentLocked:busy||testing,composerEnvironment,observations,serviceToken:cfg?.token,panel,send,webglCheck,items,canSend,busy,phase};
 }
 
 function A1Topics({token,sphere,sphereTitle}:{token?:string;sphere?:string;sphereTitle?:string}){
@@ -458,4 +419,42 @@ function A1Topics({token,sphere,sphereTitle}:{token?:string;sphere?:string;spher
  {turns.map(a=><details key={a.id} style={block}><summary>{view==='all'?a.title+' · ':''}{a.input}</summary><small>{new Date(a.at).toLocaleString()} · {a.status} · {a.elapsedMs??'—'} ms · {a.metrics?'US$'+a.metrics.usd.toFixed(5):'No cost recorded'}</small>
  {a.notes?.map((n,i)=><div style={block} key={i}>{n.kind} · {n.confidence} · {n.proposal}<p>{n.claim}</p><p>“{n.quote}” · {n.source}</p><p>{n.next}</p></div>)}</details>)}</details>
  </div>}</section>
+}
+
+type Report98={knownUSD:number;incomplete:boolean;recordCount:number;byActivity:Record<string,number>;turns:{timing:{sendToAnswerReadyMs?:number;serverToAnswerMs?:number;clientBeforeStartMs?:number;elapsedMs?:number};calls:{kind:string;ms:number|null;input:number|null;cached:number|null;completion:number|null;usd:number|null}[]}[]};
+export function JourneyCost98(){
+ const [topics,setTopics]=useState<{id:string;title:string}[]>([]);
+ const [id,setId]=useState(''),[report,setReport]=useState<Report98|null>(null),[status,setStatus]=useState('');
+ const seq=useRef(0);
+ async function load(selected:string){
+  const n=++seq.current;
+  setReport(null);setStatus('Reading local records…');
+  try{
+   const {token}=await call('init');
+   const rows:{id:string;topic:string;title:string}[]=await call('choices',token);
+   if(seq.current!==n)return;
+   const seen=new Set<string>();
+   const list=rows.filter(t=>!seen.has(t.topic)&&seen.add(t.topic));
+   const target=selected||list[0]?.id;
+   setTopics(list);setId(target||'');
+   if(!target){setStatus('No saved topics yet.');return}
+   const data=await call('performance98',token,{id:target});
+   if(seq.current===n){setReport(data);setStatus('')}
+  }catch{if(seq.current===n)setStatus('Wait for generation and assessment to finish, then refresh.')}
+ }
+ useEffect(()=>{void load('');return ()=>{seq.current++}},[]);
+ const ms=(v?:number|null)=>v==null?'unavailable':(v/1000).toFixed(2)+'s';
+ const last=report?.turns[report.turns.length-1];
+ return <section className={styles.modelAOverview}><h3>Conversation First · topic costs</h3>
+ <select style={{maxWidth:'100%'}} aria-label="Cost topic" value={id} onChange={e=>void load(e.target.value)}>{topics.map(t=><option key={t.id} value={t.id}>{shortTopicTitle(t.title)}</option>)}</select>
+ <button type="button" onClick={()=>void load(id)}>Refresh</button>
+ <p role="status">{status}</p>
+ {report&&last&&<><strong>US$ {report.knownUSD.toFixed(6)} estimated</strong>
+ <p>{report.turns.length} turns · {report.recordCount} activity records{report.incomplete?' · incomplete or pending usage':''}</p>
+ {Object.entries(report.byActivity).map(([k,v])=><div key={k}>{k} · US$ {v.toFixed(6)}</div>)}
+ <details><summary>Latest turn</summary>
+ <p>Before submission {ms(last.timing.clientBeforeStartMs)} · Send to answer ready {ms(last.timing.sendToAnswerReadyMs)} · generation {ms(last.timing.elapsedMs)}</p>
+ {last.calls.map((c,i)=><p key={i}>{c.kind} · {ms(c.ms)} · {c.usd==null?'usage unavailable':'$'+c.usd.toFixed(6)}<br/>Tokens in {c.input??'—'} · cached {c.cached??'—'} · out {c.completion??'—'}</p>)}</details>
+ <small>Includes automatic A2 on the paying turn. Other panels overlap. Export the journey ZIP for all timings.</small></>}
+ </section>
 }

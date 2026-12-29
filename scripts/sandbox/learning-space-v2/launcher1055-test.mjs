@@ -1,0 +1,15 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+const read=f=>fs.readFileSync(new URL(f,import.meta.url),'utf8').replace(/\r\n/g,'\n');
+const script=read('Start-MyWay.ps1');
+const next=read('Start-MyWay-R691.ps1')+read('../start-local.ps1');
+assert(!/8880|replay[\\/]server|Start-MyWay-R692A|r693a-live/i.test(script+next));
+for(const word of ['myway/learning-sandbox-v3_7a','3001,3006','8001/health','all-MiniLM-L6-v2','3006/health','3006/cf/init','voice-supervisor.mjs','Start-MyWay-R691.ps1','-EnableLocalEmbeddings','finally {','$serverJob.Dispose()','Pop-Location'])assert(script.includes(word),word);
+assert(script.indexOf('$serverJob.Add($voiceJob)')<script.indexOf('[IO.File]::WriteAllText($signal'));
+assert(!/Stop-Process|taskkill/i.test(script));
+assert(next.includes('selftest.mjs')&&next.includes('start-local.ps1')&&next.includes('next dev --hostname 127.0.0.1 --port 3001'));
+const service=fs.readFileSync(new URL('conversation-first/service.mjs',import.meta.url));
+assert(read('conversation-first/voice-supervisor.mjs').includes(createHash('sha256').update(service).digest('hex')),'Voice supervisor service hash mismatch');
+assert(read('Verify-MyWay-R698c6351055.py').includes('url.port == 8880'));
+console.log('PASS 6351055 standalone startup wiring, local model checks, guarded Next launch, supervisor identity and cleanup');

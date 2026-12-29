@@ -33,11 +33,12 @@ function Audit({id}:{id:string}){
  <Raw label="A2 usage and latency" value={audit.metrics}/>
  </>}</details>
 }
-export default function ModelA2Panel({enabled,token,base,spheres=[],sphere,sphereTitle}:{sphere?:string;sphereTitle?:string;spheres?:Topic[];enabled:boolean;token?:string;base:string}){
+export default function ModelA2Panel({independent=false,enabled,token,base,spheres=[],sphere,sphereTitle}:{sphere?:string;sphereTitle?:string;spheres?:Topic[];independent?:boolean;enabled:boolean;token?:string;base:string}){
  const [data,setData]=useState<Row|null>(null),[error,setError]=useState('');
- useEffect(()=>{if(!enabled||!token)return;let active=true,busy=false;const ctrl=new AbortController();const refresh=async()=>{if(busy)return;busy=true;try{const r=await fetch(base+'learner-inspector',{headers:{'x-myway-live-token':token},cache:'no-store',signal:ctrl.signal});if(!r.ok)throw Error('Inspector unavailable ('+r.status+')');const j=await r.json();if(j.schema!=='myway-live-learner-observability-v1'||j.session!=='space-live')throw Error('Invalid learner snapshot');if(active){setData({...j.discovery,topics:j.topics});setError('');}}catch(e){if(active)setError(e instanceof Error?e.message:'Inspector unavailable');}finally{busy=false;}};void refresh();const timer=setInterval(refresh,3500);return()=>{active=false;ctrl.abort();clearInterval(timer);};},[enabled,token,base]);
+ useEffect(()=>{if(independent||!enabled||!token)return;let active=true,busy=false;const ctrl=new AbortController();const refresh=async()=>{if(busy)return;busy=true;try{const r=await fetch(base+'learner-inspector',{headers:{'x-myway-live-token':token},cache:'no-store',signal:ctrl.signal});if(!r.ok)throw Error('Inspector unavailable ('+r.status+')');const j=await r.json();if(j.schema!=='myway-live-learner-observability-v1'||j.session!=='space-live')throw Error('Invalid learner snapshot');if(active){setData({...j.discovery,topics:j.topics});setError('');}}catch(e){if(active)setError(e instanceof Error?e.message:'Inspector unavailable');}finally{busy=false;}};void refresh();const timer=setInterval(refresh,3500);return()=>{active=false;ctrl.abort();clearInterval(timer);};},[enabled,token,base,independent]);
  const [saved,setSaved]=useState<Row[]>([]),[notice,setNotice]=useState('');
- const local=enabled&&spheres.length>0;
+ const local=enabled&&(independent||spheres.length>0);
+ const [loaded,setLoaded]=useState(false);
  useEffect(()=>{
   if(!local)return;
   const host='http://127.0.0.1:3006/cf/',ctrl=new AbortController();
@@ -52,7 +53,7 @@ export default function ModelA2Panel({enabled,token,base,spheres=[],sphere,spher
     const r=await fetch(host+'a2-summary',{...options,headers:{'X-MyWay':key}});
     if(!r.ok)throw Error();
     const result=await r.json();
-    if(!ctrl.signal.aborted){setSaved(result.rows);setNotice(result.unreadable?'Some A2 records could not be read.':'')}
+    if(!ctrl.signal.aborted){setSaved(result.rows);setLoaded(true);setNotice(result.unreadable?'Some A2 records could not be read.':'')}
    }catch{key='';if(!ctrl.signal.aborted)setNotice('Local A2 history unavailable. Showing any previously loaded records.')}
    finally{pending=false}
   }
@@ -91,6 +92,7 @@ export default function ModelA2Panel({enabled,token,base,spheres=[],sphere,spher
    details:[...(old?.details||[]),r]});
  }
  if(local)for(const r of saved){
+  if(independent&&r.topic&&!topics.has(r.topic))continue;
   if(selected!=='all'&&r.topic!==selected)continue;
   const key='cf:'+r.id;
   records.set(key,{...r,key,title:topics.get(r.topic)?.title||'Conversation First',at:r.updated||r.at,details:r});
@@ -103,7 +105,7 @@ export default function ModelA2Panel({enabled,token,base,spheres=[],sphere,spher
  {error&&<p role="status">{error}</p>}
  {local&&notice&&<p role="status">{notice}</p>}
  <div className={styles.modelAMetrics}><span><b>{rows.filter(r=>r.question).length}</b> questions</span><span><b>{rows.filter(r=>r.answer!=null).length}</b> responses</span></div>
- {!latest?<p>{data||error?'No A2 investigations recorded for this view yet.':'Loading investigations…'}</p>:<div key={'summary:'+selected}>
+ {!latest?<p>{data||error||loaded||notice?'No A2 investigations recorded for this view yet.':'Loading investigations…'}</p>:<div key={'summary:'+selected}>
  <div className={styles.modelAOverview}><h3>Latest A2 activity</h3>
  <small>{shortTopicTitle(latest.title||'')}{latest.at?' · '+new Date(latest.at).toLocaleDateString():''} · {latest.state}</small>
  {latest.question&&<Field label="Question" value={latest.question}/>}

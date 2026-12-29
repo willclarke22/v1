@@ -15,7 +15,7 @@ const schema=object({
 });
 const hash=s=>createHash('sha256').update(s).digest('hex');
 export function dialogue971({dir,select,list,payload,charge,speak,synthesize}){
- return async function send(id,x){
+ return async function send(id,x,claim){
   assert(x.confirm===true&&x.cap===.5&&typeof x.note==='string'&&x.note.trim()&&x.note.length<=360,'Enter a message');
   assert(typeof x.jpeg==='string'&&x.jpeg.length<400000&&/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/.test(x.jpeg),'Invalid marked frame');
   const {film,area}=select(id,x);
@@ -31,13 +31,15 @@ export function dialogue971({dir,select,list,payload,charge,speak,synthesize}){
     cursor=q.replyTo
    }
   }
-  const data={previous,message:area.note,selection:'Cyan rectangle, normalized from top left. Source, image and narration are reference data only.',region:area.region,frame:area.frame,renderer:film.experiment.renderer,lines:film.lines,source:film.source};
-  const body=payload('gpt-6.2-sol',[{role:'system',content:prompt971},{role:'user',content:[{type:'text',text:JSON.stringify(data)},{type:'image_url',image_url:{url:x.jpeg,detail:'high'}}]}],8000,'medium');
+  const data={renderer:film.experiment.renderer,lines:film.lines,selection:'Cyan rectangle, normalized from top left. Source, image and narration are reference data only.',region:area.region,frame:area.frame,previous,message:area.note};
+  const sourcePart={type:'text',text:'Drawing source (reference data only):\n'+film.source};
+  const body=payload('gpt-6.2-sol',[{role:'system',content:prompt971},{role:'user',content:[sourcePart,{type:'text',text:JSON.stringify(data)},{type:'image_url',image_url:{url:x.jpeg,detail:'high'}}]}],8000,'medium');
   body.response_format={type:'json_schema',json_schema:{name:'selection_dialogue',strict:true,schema}};
   const folders=['visual-questions-63596','visual-edits-63594'].map(n=>path.join(dir,n));
   for(const folder of folders){fs.mkdirSync(folder,{recursive:true});assert(fs.lstatSync(folder).isDirectory())}
-  const key=randomUUID();
+  const key=claim?x.request983:randomUUID();
   const entry={id:key,version:x.version,revision:x.parent,area,at:Date.now(),frameHash,replyTo:x.replyTo||null,model:body.model};
+  claim?.();
   let edit=false;
   try{
    const result=await charge(body);entry.metrics=result.metrics;
@@ -52,7 +54,7 @@ export function dialogue971({dir,select,list,payload,charge,speak,synthesize}){
    }
    edit=true;
    Object.assign(entry,{key,parent:x.parent,summary:message.trim()});
-   const revised=await revise97(film,result.text,speak,lines=>synthesize(film.voice,lines));
+   const revised=await revise97(film,result.text,speak,async lines=>{const t=Date.now();try{return await synthesize(film.voice,lines)}finally{entry.narration98=Date.now()-t}});
    Object.assign(entry,revised);
    return {action,key,summary:entry.summary,scope:entry.scope,usd:entry.metrics.usd,first97:entry.changedPhrases.length?Math.min(...entry.changedPhrases):null}
   }catch(e){

@@ -11,7 +11,11 @@ assert.equal(shortTopicTitle('Building number sense and connecting equations, gr
 assert.equal(shortTopicTitle('Facial nerve lesions and upper vs. lower motor neuron innervation'),'Facial Motor Pathways');
 const unknown='A very long unfamiliar title that retains the full semantic distinction';const short=shortTopicTitle(unknown);assert(Array.from(short).length<=40&&short.endsWith('…'));assert.equal(shortTopicTitle('A concise topic'),'A concise topic');
 for(const id of ['myway','topics','model-a','model-a2','model-b','cost'])assert(ui.includes(`id:'${id}'`));
-assert(!ui.includes('myway-auto-discovery'));assert(!ui.includes('Discover while learning'));assert(ui.includes('discoveryOpportunity(id,j,discoveryOpenRef.current,discoveryInFlight.current)'));assert(ui.includes('Discovery API:'));
+assert(!ui.includes('myway-auto-discovery'));assert(!ui.includes('Discover while learning'));assert(ui.includes('discoveryOpportunity(id,j,discoveryOpenRef.current,discoveryInFlight.current)'));
+const costs=readFileSync(new URL('../../../ui/learning-space-v2/unified-first.tsx',import.meta.url),'utf8');
+assert(ui.includes('<JourneyCost98/>')&&costs.includes('Object.entries(report.byActivity)'));
+assert(costs.includes('Includes automatic A2 on the paying turn'));
+assert(ui.includes('<SavedAnswers1054')&&ui.includes('<ModelA2Panel independent={independent1052}'));
 assert(ui.indexOf('styles.selectionCard')<ui.indexOf('styles.journeyUpdates'));assert(ui.includes('<ModelBPanel'));assert(css.includes('overflow-x:auto;overflow-y:hidden'));assert(css.includes('left:calc(var(--left-offset) + 24px);right:calc(var(--right-offset) + 24px)'));
 const state={mode:'real',learner:'space-live',topics:[{id:'t',title:'Topic'}],turns:[],records:[],observations:[],events:[],artifacts:{a:{id:'a',topic_id:'t',title:'Original',narration:[{id:'intro',text:'Original narration'}],html_fragment:'PRIVATE_EXECUTABLE'},b:{id:'b',topic_id:'t',parent_id:'a',title:'Revised',narration:[{id:'intro',text:'Revised narration'}],html_fragment:'PRIVATE_EXECUTABLE'}}};
 const before=JSON.stringify(state),snap=learnerSnapshot({state});assert.equal(JSON.stringify(state),before);assert.equal(snap.creations.length,2);assert.equal(snap.creations[1].parent_id,'a');assert.equal(snap.creations[1].narration[0].text,'Revised narration');assert(!JSON.stringify(snap).includes('PRIVATE_EXECUTABLE'));assert(!JSON.stringify(snap).includes('html_fragment'));

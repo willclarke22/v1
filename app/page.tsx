@@ -13,7 +13,7 @@ import {
   isTopicPosition3D,
   type TopicPosition3D,
 } from "@/lib/learning-space/topic-position";
-import { supabase } from "@/lib/supabase/client";
+import { getBrowserSupabase } from "@/lib/supabase/client";
 import type { Topic, TopicConfusionInsightStatus } from "@/types/topic";
 import type {
   LearningSpace as RendererLearningSpace,
@@ -976,8 +976,8 @@ export default function Home() {
   }, [refreshTopicStateFromBootstrap]);
 
   useEffect(() => {
-    const channel = supabase
-      .channel("myway-topic-state-realtime")
+    const supabase = getBrowserSupabase();
+    const channel = supabase?.channel("myway-topic-state-realtime")
       .on(
         "postgres_changes",
         {
@@ -1015,7 +1015,7 @@ export default function Home() {
         stagedTopicRefreshRef.current = null;
       }
 
-      void supabase.removeChannel(channel);
+      if (supabase && channel) void supabase.removeChannel(channel);
     };
   }, [scheduleRealtimeTopicStateRefresh]);
 

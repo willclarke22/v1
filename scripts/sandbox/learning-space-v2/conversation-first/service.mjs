@@ -1,3 +1,10 @@
+import {world1052} from './world1052.mjs';
+import {remove103,recover103} from './delete-topic.mjs';
+import {pins10,vectorStore10} from './spatial-store.mjs';
+import {receipt983} from './selection-receipt.mjs';
+import {revisionIndex982} from './revision-index.mjs';
+import {reuse981} from './embedding-reuse.mjs';
+import {context98,performance98} from './performance98.mjs';
 import {dialogue971} from './selection-dialogue.mjs';
 import {questions96} from './visual-questions.mjs';
 import {history95} from './revision-history.mjs';
@@ -157,7 +164,9 @@ function paint(x,lines,emphasis=[]){
 const host='127.0.0.1:3006',token=randomBytes(32).toString('hex'),lock=path.join(dir,'pending-billing.json');
 const library=createProductionLibrary({repo:path.resolve('.myway-patch-backups/cinematic-foundation-v1/historical.git')});
 const autoLock=path.join(dir,'pending-billing-a2-63572.json');
-const pending=()=>fs.existsSync(lock)||(fs.existsSync(autoLock)&&!automatic.running)||['630','6304','6305','6306','6307','631','632','633','634','6341','6351','6352','6353'].some(n=>fs.existsSync(path.resolve(dir,'../conversation-r698c'+n,'pending-billing.json')));
+const a1Lock983=path.join(dir,'pending-billing-a1-635983.json');
+let a1Running983=false;
+const pending=()=>fs.existsSync(lock)||(fs.existsSync(a1Lock983)&&!a1Running983)||(fs.existsSync(autoLock)&&!automatic.running)||['630','6304','6305','6306','6307','631','632','633','634','6341','6351','6352','6353'].some(n=>fs.existsSync(path.resolve(dir,'../conversation-r698c'+n,'pending-billing.json')));
 const turns=new Map(),audio=new Map();
 let busy=false;
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -196,6 +205,8 @@ async function paid(b,cap,run,stage,lockPath=lock){
  const usd=estimateUsage(b.model,res.usage);
  check(Number.isFinite(usd)&&usd>=0&&usd<=reserve,'Unverified usage');
  const c=res.choices?.[0],metrics=measure(b,res,usd,Date.now()-start,stage);
+ Object.assign(metrics,{start,reserve});
+ try{metrics.context98=context98(b)}catch{}
  fs.writeFileSync(path.join(run,stage+'.json'),JSON.stringify(metrics),{flag:'wx'});
  fs.unlinkSync(lockPath);
  if(metrics.issue)throw failure(metrics,metrics.issue);
@@ -215,7 +226,7 @@ async function narrate(voice,lines,run){
    check(row?.duration>0,'Audio missing');audio.set(key,row.file);clips.push({saved:path.relative(dir,row.file),sha:digest(fs.readFileSync(row.file)),duration:row.duration,url:'/clips/'+key});
   }
  }
- return {clips,ms:Date.now()-start};
+ return {clips,start,ms:Date.now()-start};
 }
 async function act(kind,x){
  check(!busy,'Another request is running.');
@@ -303,7 +314,11 @@ async function observeA1(sources,cap,trace,prior=[],discovery=null){
  b.response_format={type:'json_schema',json_schema:{name:'a1_observation',strict:true,schema:{type:'object',additionalProperties:false,required:['notes'],properties:{notes:{type:'array',items:{type:'object',properties,required:Object.keys(properties),additionalProperties:false}}}}}};
  if(!(estimateRequest(b).usd<=cap))return {status:'Skipped · insufficient budget'};
  trace.request=b;
- const out=await paid(b,cap,fs.mkdtempSync(path.join(dir,'a1-')),'assessment');
+ check(!a1Running983&&!pending(),'Assessment busy or billing unresolved');
+ let out;
+ a1Running983=true;
+ try{out=await paid(b,cap,fs.mkdtempSync(path.join(dir,'a1-')),'assessment',a1Lock983)}
+ finally{a1Running983=false}
  trace.output=out.text;
  try{return {status:'Complete',notes:validateNotes(out.text,sources,prior),metrics:out.metrics}}
  catch{return {status:'Rejected · invalid evidence or format',metrics:out.metrics}}
@@ -312,13 +327,17 @@ const environments=Object.fromEntries(['hd-2d','blueprint','impasto','newsreel']
 const {requestMiniLM}=await import(pathToFileURL(path.resolve('lib/myway-runtime/embeddings.mjs')).href);
 const {placeTopic,normalizeEmbedding,MINILM_MODEL,cosine,MIN_DISTANCE}=await import(pathToFileURL(path.resolve('lib/learning-space-v2/space-core.mjs')).href);
 import {automaticA2} from './automatic-a2.mjs';
-const automatic=automaticA2({dir,payload,estimate:b=>estimateRequest(b).usd,
+if(process.argv[2]==='serve')recover103(dir);
+const newAutomatic103=()=>automaticA2({dir,payload,estimate:b=>estimateRequest(b).usd,
  latest:()=>manager.status().latest?.id,
  available:early=>!pending()&&!manager.status().observing&&(early||!busy&&!manager.status().active),
  run:(b,cap)=>{credentials(root);return paid(b,cap,fs.mkdtempSync(path.join(dir,'auto-a2-')),'automatic-a2',autoLock)}
 });
+let automatic=newAutomatic103();
 const discoveryStatus=()=>({...manager.status(),a2Card:automatic.card(),a2Working:automatic.running});
-const manager=process.argv[2]==='serve'?journeys({discoveryFor:automatic.discoveryFor,afterA1:automatic.consider,embed65:requestMiniLM,model65:MINILM_MODEL,environments,observeA1,estimate:b=>estimateRequest(b).usd,dir,act,pending,voices,master:master('hd-2d'),coreHash,turns,audio}):null;
+const cached981=reuse981(requestMiniLM,MINILM_MODEL);
+const newManager103=automatic=>journeys({discoveryFor:automatic.discoveryFor,afterA1:automatic.consider,embed65:cached981,model65:MINILM_MODEL,environments,observeA1,estimate:b=>estimateRequest(b).usd,dir,act,pending,voices,master:master('hd-2d'),coreHash,turns,audio});
+let manager=process.argv[2]==='serve'?newManager103(automatic):null;
 const index55=new Map(),decisions=new Map();
 async function vectors55(texts,embed=requestMiniLM){
  const needed=[...new Set(texts.filter(t=>!index55.has(t)))];
@@ -334,6 +353,19 @@ async function vectors55(texts,embed=requestMiniLM){
  return out;
 }
 function describe55(t){return [t.title,t.description,t.chapterTitle].filter(Boolean).join(' ').slice(0,650)}
+// Reject stale clients before routing, embedding, reviewing memory or starting paid work.
+function retirement1053(path,x,catalog){
+ const ids=new Set(catalog.filter(t=>!t.linked&&t.chapters?.length).map(t=>t.id));
+ const message='Topic list changed. Refresh the Learning Space before continuing.';
+ if(path==='/cf/layout'||path==='/cf/route'){
+  valid55(x.items);
+  check(x.items.every(t=>ids.has(t.id)),message);
+  if(x.current&&!ids.has(x.current))x.current='';
+ }else{
+  check(!x.linked&&!x.contextConsent&&(!x.context||(Array.isArray(x.context)&&!x.context.length)),message);
+  check(!x.topic||ids.has(x.topic)||!!x.parent,message);
+ }
+}
 function valid55(items){
  assert(Array.isArray(items)&&items.length<=3000&&items.every(t=>typeof t.id==='string'&&/^[a-zA-Z0-9_-]+$/.test(t.id)&&typeof t.title==='string'),'Invalid local topic list');
 }
@@ -369,34 +401,49 @@ function authorize55(x){
  x.route=entry.route;
  if(!x.topic)x.title=entry.route.title;
 }
+const world=process.argv[2]==='serve'?world1052(dir):null;
 const anchors55=path.join(dir,'positions-6355.json');
 const isPoint=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
-async function layout55(items,store=manager,embed=requestMiniLM,file=anchors55){
+async function layout55(items,store=manager,embed=requestMiniLM,file=anchors55,quick=false){
  valid55(items);
+ const seeds=file===anchors55?world?.positions??{}:{};
  const owned=new Map(store.status().catalog.filter(t=>!t.linked).map(t=>[t.id,t]));
- const vectors=await vectors55(items.map(describe55),embed);
- const pinned=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{};
+ if(quick){
+  const {pins}=pins10(file);Object.assign(pins,seeds);
+  return items.filter(t=>owned.has(t.id)&&pins[t.id]).map(t=>({id:t.id,position:pins[t.id],embedding:null}))
+ }
+ const texts=items.map(describe55);
+ const cache=vectorStore10(file+'.vectors',MINILM_MODEL,normalizeEmbedding);
+ const vectors=texts.map(t=>cache.get(t));
+ const missing=texts.filter((_,i)=>!vectors[i]);
+ if(missing.length){
+  const fresh=await vectors55(missing,embed);
+  let j=0;
+  for(let i=0;i<vectors.length;i++)if(!vectors[i])vectors[i]=fresh[j++];
+  cache.save(texts,vectors)
+ }
+ // Re-read after asynchronous work so concurrent tabs honor the most recent pins.
+ const {pins,save}=pins10(file);
+ for(const k of owned.keys())if(seeds[k])pins[k]=seeds[k];
  const result=[],pending=[],established=[];
  let changed=false;
  for(const [i,t] of items.entries()){
   assert(isPoint(t.position));
   const own=owned.get(t.id);
-  const point=own?(pinned[t.id]??(own.automatic?null:t.position)):t.position;
-  const row={id:t.id,position:point,embedding:vectors[i]};
+  const position=own?(pins[t.id]??(own.automatic?null:t.position)):t.position;
+  const row={id:t.id,position,embedding:vectors[i]};
   if(!own)established.push(row);else pending.push(row);
-  result.push(row);
+  result.push(row)
  }
- for(const row of pending.sort((a,b)=>Number(isPoint(b.position))-Number(isPoint(a.position)))){
+ const priority=r=>pins[r.id]?0:isPoint(r.position)?1:2;
+ for(const row of pending.sort((a,b)=>priority(a)-priority(b))){
   if(!isPoint(row.position)||established.some(e=>Math.hypot(...row.position.map((n,i)=>n-e.position[i]))<MIN_DISTANCE-1e-7))row.position=placeTopic(row,established);
-  if(JSON.stringify(pinned[row.id])!==JSON.stringify(row.position)){pinned[row.id]=row.position;changed=true}
-  established.push(row);
+  if(JSON.stringify(pins[row.id])!==JSON.stringify(row.position)){pins[row.id]=row.position;changed=true}
+  established.push(row)
  }
- if(changed){
-  const tmp=file+'.'+randomUUID()+'.tmp';fs.writeFileSync(tmp,JSON.stringify(pinned),{flag:'wx'});fs.renameSync(tmp,file);
- }
- return result;
+ save(changed);
+ return result
 }
-
 import {crc32,deflateRawSync} from 'node:zlib';
 function archive(files){
  const parts=[],index=[];let pos=0;
@@ -440,6 +487,8 @@ function a2Costs(r,records,unreadable){
  const unknown=unreadable||calls.some(c=>c.usd==null&&c.state!=='deferred')||(!calls.length&&!!r.a2Hold);
  return {calls,unknown,knownUSD:calls.reduce((sum,c)=>sum+(c.usd??0),0),reservation:r.a2Hold??null};
 }
+function rows98(id){return manager.journey(id).map(r=>({...r,questions96:qa96.list(r.submission.id,r.visualMemory?.baseVersion??r.visualMemory?.version),active95:r.visualMemory?historyFor95(r.submission.id,{visualVersion:r.visualMemory.baseVersion??r.visualMemory.version}).view().current:null,edits94:edits94(r.submission.id,r.visualMemory?.baseVersion??r.visualMemory?.version)}))}
+function snapshot98(rows){return performance98(rows,automatic.summary(true),automatic.broken,pending()||automatic.running)}
 function bundle(rows){
  const records=automatic.summary();
  let knownA2USD=0,a2Incomplete=false;
@@ -487,6 +536,7 @@ function bundle(rows){
   }
   files.set(prefix+'evidence.json',JSON.stringify({...report,a2},null,2));
  }
+ files.set('Performance-63598.json',JSON.stringify(snapshot98(rows),null,2));
  const originalTitle=rows[0].submission.title;
  const named=rows.find(t=>t.submission.phase==='saved'&&t.submission.naming?.source==='teacher');
  const title=named?.submission.title||shortTopicTitle(originalTitle);
@@ -497,26 +547,28 @@ function bundle(rows){
 }
 
 import {investigator} from './investigation.mjs';
-const investigate=investigator({dir,manager,payload,estimate:b=>estimateRequest(b).usd,locked:()=>busy||pending(),run:async(b,cap)=>{
+const newInvestigator103=manager=>investigator({dir,manager,payload,estimate:b=>estimateRequest(b).usd,locked:()=>busy||pending(),run:async(b,cap)=>{
  credentials(root);busy=true;
  try{return await paid(b,cap,fs.mkdtempSync(path.join(dir,'a2-')),'a2')}
  finally{busy=false}
 }});
+let investigate=newInvestigator103(manager);
 const revisions94=path.join(dir,'visual-edits-63594');
+const index982=revisionIndex982(revisions94);
 function edits94(id,version){
  if(!version||!fs.existsSync(revisions94))return [];
  assert(fs.lstatSync(revisions94).isDirectory());
  return fs.readdirSync(revisions94).filter(n=>n.startsWith(id+'-')&&n.endsWith('.json')).map(n=>JSON.parse(fs.readFileSync(path.join(revisions94,n),'utf8'))).filter(e=>e.version===version).sort((a,b)=>a.at-b.at)
 }
 function historyFor95(id,film){
- return history95(dir,id,film.visualVersion,edits94(id,film.visualVersion))
+ return history95(dir,id,film.visualVersion,index982.lookup(id,film.visualVersion).rows)
 }
 function replay94(id,key){
  const film=manager.film(id);
  if(!film.visualVersion)return {...film,speech:film.speech?.clips?.every(c=>audio.has(c.url.slice(7)))?film.speech:null};
- const entries=edits94(id,film.visualVersion);
- const revision=history95(dir,id,film.visualVersion,entries).view(key||undefined);
- const edit=entries.find(e=>e.key===revision.key);
+ const entries=index982.lookup(id,film.visualVersion);
+ const revision=history95(dir,id,film.visualVersion,entries.rows).view(key||undefined);
+ const edit=entries.get(revision.key);
  const extras=edit?.experience??{};
  const speech=extras.speech??(edit?.experience?null:film.speech);
  if(speech){
@@ -542,12 +594,22 @@ function activate95(id,x){
 const qa96=questions96({dir});
 const send971=dialogue971({dir,select:select95,list:qa96.list,payload,speak:spokenLine,
  charge:b=>{
-  budget(b,.5);credentials(root);
+  try{budget(b,.5)}catch(e){
+   if(e.message.includes('context reservation exceeded'))throw Error('This film exceeds the selection context limit. No model request was sent. The saved film is unchanged.');
+   throw e
+  }
+  credentials(root);
   return paid(b,.5,fs.mkdtempSync(path.join(dir,'selection-')),'selection-dialogue')
  },
  synthesize:(voice,lines)=>narrate(voice,lines,fs.mkdtempSync(path.join(dir,'revision-voice-')))
 });
+import {pilotMedia} from '../replay/pilot-media.mjs';
+import {loadRoots1054} from './runtime1054.mjs';
+const roots1054=process.argv[2]==='serve'?loadRoots1054(dir):[];
+let writes103=0;
 const server=http.createServer(async(req,res)=>{
+ const writing103=req.method==='POST';
+ if(writing103)writes103++;
  const send=(code,type,data,extra={})=>{res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':policy,...extra});res.end(data)};
  const reply=(n,d)=>send(n,'application/json',JSON.stringify(d));
  try{
@@ -559,6 +621,19 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='OPTIONS'){res.setHeader('Access-Control-Allow-Methods','GET,POST');res.setHeader('Access-Control-Allow-Headers','Content-Type,X-MyWay');return reply(200,{})}
   if(req.method==='GET'&&p==='/cf/init')return reply(200,{release:'635.3.2',token,voices,coreHash,master:master('hd-2d').master,environments,...discoveryStatus()});
   if(req.headers['x-myway']!==token)return reply(403,{});
+  if(req.method==='GET'&&p==='/cf/artwork-catalog')return reply(200,{...world.catalog(),roots1054});
+  if(req.method==='GET'&&(p==='/cf/pilot-poster'||p==='/cf/pilot-movie')){
+   const movie=p==='/cf/pilot-movie',slug=u.searchParams.get('slug');
+   if(!Object.hasOwn(environments,slug))return reply(404,{});
+   try{
+    const bytes=await pilotMedia(root,slug,movie);
+    return send(200,movie?'video/mp4':'image/jpeg',bytes,{'Content-Length':bytes.length});
+   }catch{return reply(404,{error:'Local preview unavailable'})}
+  }
+  if(req.method==='GET'&&p==='/cf/artwork-texture'){
+   const bytes=world.texture(u.searchParams.get('id'),Number(u.searchParams.get('width')));
+   return bytes?send(200,'image/jpeg',bytes):reply(404,{})
+  }
   if(req.method==='GET'&&p==='/cf/a2-audit'){
    const a=automatic.audit(u.searchParams.get('id'));
    let linked=null;
@@ -583,9 +658,9 @@ const server=http.createServer(async(req,res)=>{
    return reply(200,{rows:rows.concat(automatic.summary()),unreadable:unreadable+Number(automatic.broken)});
   }
   if(req.method==='GET'&&p==='/cf/choices')return reply(200,manager.choices());
-  if(req.method==='POST'&&p==='/cf/export'&&req.headers['content-type']==='application/json'){
+  if(req.method==='POST'&&(p==='/cf/export'||p==='/cf/performance98')&&req.headers['content-type']==='application/json'){
    let body='';for await(const part of req){body+=part;if(body.length>512)return reply(413,{})}
-   const x=JSON.parse(body);check(x.confirm===true,'Confirm private export');if(x.journey===true)return send(200,'application/zip',bundle(manager.journey(x.id).map(r=>({...r,questions96:qa96.list(r.submission.id,r.visualMemory?.baseVersion??r.visualMemory?.version),active95:r.visualMemory?historyFor95(r.submission.id,{visualVersion:r.visualMemory.baseVersion??r.visualMemory.version}).view().current:null,edits94:edits94(r.submission.id,r.visualMemory?.baseVersion??r.visualMemory?.version)}))));
+   const x=JSON.parse(body);if(p==='/cf/performance98')return reply(200,snapshot98(rows98(x.id)));check(x.confirm===true,'Confirm private export');if(x.journey===true)return send(200,'application/zip',bundle(rows98(x.id)));
    return reply(200,manager.report(x.id));
   }
   if(req.method==='GET'&&p==='/cf/history')return reply(200,manager.timeline(u.searchParams.get('topic')));
@@ -593,16 +668,31 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&p==='/cf/profile')return reply(200,manager.profile(u.searchParams.get('topic')));
   if(req.method==='GET'&&p==='/cf/observations')return reply(200,manager.observations());
   if(req.method==='GET'&&p==='/cf/status')return reply(200,discoveryStatus());
-  if(req.method==='POST'&&['/cf/a2-response','/cf/investigate','/cf/start','/cf/memory','/cf/route','/cf/layout'].includes(p)&&req.headers['content-type']==='application/json'){
+  if(req.method==='POST'&&['/cf/move1052','/cf/delete-topic','/cf/a2-response','/cf/investigate','/cf/start','/cf/memory','/cf/route','/cf/layout'].includes(p)&&req.headers['content-type']==='application/json'){
    let n=0,chunks=[];for await(const c of req){if((n+=c.length)>6000000)return reply(413,{error:'Message too long'});chunks.push(c)}
    const x=JSON.parse(Buffer.concat(chunks).toString());
+   if(['/cf/route','/cf/layout','/cf/memory','/cf/start'].includes(p))retirement1053(p,x,manager.status().catalog);
+   if(p==='/cf/move1052')return reply(200,world.move(x,manager.status().catalog));
+   if(p==='/cf/delete-topic'){
+    const s=manager.status();
+    check(!busy&&!pending()&&!automatic.running&&!automatic.broken&&!s.active&&!s.observing&&!s.queued983&&!a1Running983&&writes103===1,'Wait for current work to finish, then try again.');
+    const next=remove103(dir,x,s.catalog,()=>{
+     const a=newAutomatic103(),m=newManager103(a);
+     check(!a.broken&&!m.status().catalog.some(t=>t.id===x.topic),'Unable to refresh catalog');
+     return {a,m,i:newInvestigator103(m)}
+    });
+    automatic=next.a;manager=next.m;investigate=next.i;
+    index982.clear();index55.clear();decisions.clear();audio.clear();turns.clear();
+    return reply(200,{deleted:x.topic,cleanupPending:!!next.cleanupPending})
+   }
    if(p==='/cf/a2-response')return reply(200,{card:automatic.respond(x)});
    if(p==='/cf/investigate'&&x.action==='ask')return reply(409,{error:'Use automatic discovery.'});
    if(p==='/cf/investigate')return reply(200,await investigate(x));
    check(!busy,'Voice engine busy');
-   if(p==='/cf/layout')return reply(200,await layout55(x.items));
+   if(p==='/cf/layout')return reply(200,await layout55(x.items,manager,requestMiniLM,anchors55,x.quick10===true));
    if(p==='/cf/route'){
-    const route=await route55(x),routeId=randomUUID();
+    const reuse={},route=await route55(x,manager,(texts,opts)=>cached981(texts,opts,reuse)),routeId=randomUUID();
+    route.reuse981=reuse;
     while(decisions.size>=32)decisions.delete(decisions.keys().next().value);
     decisions.set(routeId,{route,at:Date.now(),text:x.text,parent:x.parent});
     return reply(200,{...route,routeId});
@@ -611,12 +701,6 @@ const server=http.createServer(async(req,res)=>{
    if(p==='/cf/memory'){
     const {history,...preview}=await manager.review(x);
     return reply(200,preview);
-   }
-   if(x.linked){
-    const result=await fetch('http://127.0.0.1:8880/catalog',{redirect:'error',signal:AbortSignal.timeout(6000)});
-    check(result.ok,'Learning Space catalog unavailable');
-    const item=(await result.json()).experiences.find(v=>v.id===x.topic);
-    check(item&&item.title===x.linked,'Topic changed. Reload before submitting.');
    }
    check(typeof x.fingerprint==='string','Reload the Learning Space for memory review');check(x.observe===true,'Refresh Learning Space and review automatic A1 before approval');credentials(root);const started=manager.start(x);decisions.delete(x.routeId);return reply(202,started);
   }
@@ -650,10 +734,12 @@ const server=http.createServer(async(req,res)=>{
   const parts=[];let size=0;for await(const part of req){size+=part.length;if(size>(p==='/send971'?410000:54000))return reply(413,{});parts.push(Buffer.from(part))}
   const body=Buffer.concat(parts).toString('utf8');
   if(p==='/send971'){
+   const id=u.searchParams.get('id'),x=JSON.parse(body),receipt=receipt983(dir,id,x);
+   if(receipt.result)return reply(200,receipt.result);
    check(!busy&&!pending()&&!automatic.running,'Another request is active or billing is unresolved.');
    busy=true;
-   try{return reply(200,await send971(u.searchParams.get('id'),JSON.parse(body)))}
-   finally{busy=false}
+   try{return reply(200,await send971(id,x,receipt.claim))}
+   finally{index982.clear();busy=false}
   }
   if(p==='/activate95')return reply(200,activate95(u.searchParams.get('id'),JSON.parse(body)));
 
@@ -666,7 +752,7 @@ const server=http.createServer(async(req,res)=>{
  return reply(200,await act(p.slice(1),JSON.parse(Buffer.concat(chunks).toString())));
  }
  reply(404,{});
- }catch(e){reply(400,{metrics:e.metrics,locked:pending()&&!busy,error:pending()&&!busy?'Billing unresolved. See README. '+String(e.message).slice(0,160):String(e.message).slice(0,200)})}
+ }catch(e){reply(400,{metrics:e.metrics,locked:pending()&&!busy,error:pending()&&!busy?'Billing unresolved. See README. '+String(e.message).slice(0,160):String(e.message).slice(0,200)})}finally{if(writing103)writes103--}
 });
 if(process.argv[2]==='check'){
  const src=[{id:'current',text:'I mean every variable'}],n={kind:'intent',source:'current',quote:'every variable',claim:'all variables',proposal:'none',confidence:'high',next:''};
@@ -709,7 +795,7 @@ if(process.argv[2]==='check'){
    const a=await layout55(rows,mock,embed,f),b=await layout55(rows.slice().reverse(),mock,offline,f);
    assert.deepEqual(a[0].position,[0,0,0]);assert.deepEqual(a[1].position,[40,0,0]);assert.deepEqual(a[2].position,b[0].position);
    assert(Math.hypot(...a[2].position)>=MIN_DISTANCE-1e-7&&Math.hypot(...a[2].position)<15);
-  }finally{fs.rmSync(f,{force:true})}
+  }finally{for(const suffix of ['','.bak','.vectors'])fs.rmSync(f+suffix,{force:true})}
   console.log('PASS automatic routes, follow-up, clarification, unrelated question, local fallback, placement and stable coordinates');
  }
 
@@ -790,4 +876,3 @@ if(process.argv[2]==='check'){
 }else if(process.argv[2]==='serve'){
  server.listen(3006,'127.0.0.1',()=>console.log('635.3.2 ready for http://127.0.0.1:3001/learning-space'));
 }else throw Error('Use launcher');
-

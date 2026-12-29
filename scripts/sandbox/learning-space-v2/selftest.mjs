@@ -50,8 +50,8 @@ group('click arbitration, empty catalog-driven startup and no legacy imports in 
   assert.ok(ui.includes("fetch('http://127.0.0.1:8880/catalog'"));
   assert.ok(ui.includes('applyCatalog(items)'));assert.ok(ui.includes('updateReadyChapters(previous,items,old)'));
   // B.13.5 uses the durable live projection, preserving previous fallback positions.
-  assert.ok(ui.includes("const next=catalogTopics(catalog,old,spatial?.topics)"));
-  assert.ok(ui.includes("position:real?.position??old?.position??[0,0,0]"));
+  assert.ok(ui.includes("const next=catalogTopics(catalog,old,spatial?.topics,saved10)"));
+  assert.ok(ui.includes("position:real?.position??pin??old?.position??[0,0,0]"));
   assert.ok(ui.includes("liveBase+'spatial'"));
   assert.ok(ui.includes('const locked=busy||entry!==null;'));
   // B.12.2: old full-viewport composer width, same form path for Enter and Send.

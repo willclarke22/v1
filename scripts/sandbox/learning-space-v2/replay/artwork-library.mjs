@@ -40,7 +40,7 @@ export function openArtworkLibrary(dir,{log=console.warn}={}){
   issues,
   version(id){const e=records.find(e=>e.id===id);return e?{...project(e),source_sha256:e.source_sha256,source_chapter_id:e.source_chapter_id,source_chapter_sha256:e.source_chapter_sha256,source_topic_id:e.source_topic_id}:null;},
   previous(entry){const e=match(entry);if(!e)return null;const bytes=read(e.source_path);if(hash(bytes)!==e.source_sha256)throw Error('Artwork source changed');return {name:e.name,description:e.description,code:bytes.toString('utf8'),source_sha256:e.source_sha256,version_id:e.id};},
-  catalog(entries){return Object.fromEntries(entries.flatMap(entry=>{const e=match(entry);return e?[[entry.id,{...project(e),versions:history(entry).map(project)}]]:[];}));},
+  catalog(entries){return Object.fromEntries(entries.flatMap(entry=>{const e=match(entry);return e?[[entry.id,{...project(e),digests:Object.fromEntries([...e.map].map(([w,t])=>[w,t.sha256])),versions:history(entry).map(project)}]]:[];}));},
   texture(entries,id,width){if(!validArtworkId(id)||!ARTWORK_WIDTHS.includes(width)||!entries.some(entry=>history(entry).some(e=>e.id===id)))return null;const record=records.find(e=>e.id===id),t=record?.map.get(width);if(!t)return null;const b=read(t.path);if(b.length!==t.bytes||hash(b)!==t.sha256||b[0]!==255||b[1]!==216||b.at(-2)!==255||b.at(-1)!==217)throw Error('Artwork texture integrity failure');return b;}
  };
 }

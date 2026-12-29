@@ -50,8 +50,8 @@ export function automaticA2({dir,payload,estimate,run,available,latest,now=Date.
   else throw Error('Invalid A2 response.');
   save(next);return card();
  }
- function summary(){
-  return rows.map(({evidence,metrics,request,...r})=>({...r,sources:evidence.turns.map(t=>t.id),usd:metrics?.usd,ms:metrics?.ms,usage:metrics?.usage}));
+ function summary(detail=false){
+  return rows.map(({evidence,metrics,request,...r})=>({...r,...(detail===true?{measurement98:metrics}:{}),sources:evidence.turns.map(t=>t.id),usd:metrics?.usd,ms:metrics?.ms,usage:metrics?.usage}));
  }
  async function consider(r,a,history,reserve,readNote=()=>null,probe=()=>null){
   if(broken||running||r.phase!=='saved'||r.memory?.mode!=='auto'||!r.autoA2||!available(r.early)||latest()!==r.id||rows.some(t=>t.turn===r.id))return;

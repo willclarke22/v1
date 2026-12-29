@@ -1,4 +1,4 @@
-// Pure planning and resource lifetime logic; no model calls or persistent browser storage.
+// Pure planning and resource lifetime logic; no model calls or storage access.
 export const LEVELS=[256,512,1024,2048,4096];
 export const textureBytes=w=>Math.ceil(w*w*2*4/3); // RGBA base level + mip chain
 export const budgetFor=q=>({battery:32,balanced:64,original:128}[q]??64)*1024*1024;
@@ -18,13 +18,15 @@ export class ArtworkPool{
 }
 
 // Reserve a tiny, shared base texture before allocating detail. Base requests are
-// retained for offscreen topics too, so a camera or quality change cannot evict them.
+// retained for up to 24 additional offscreen designs, leaving capacity for visible detail.
 export function planContinuity(items,quality,maxSize,budget=budgetFor(quality),previous=new Map()){
  const base=new Map(),unique=new Set();let bytes=0;
  const ranked=[...items].sort((a,b)=>Number(b.selected)-Number(a.selected)||Number(b.visible)-Number(a.visible)||b.pixels-a.pixels||a.topicId.localeCompare(b.topicId));
- for(const x of ranked){const width=LEVELS.find(w=>w<=maxSize&&x.widths.includes(w));if(width===undefined)continue;const key=x.artworkId+':'+width,extra=unique.has(key)?0:textureBytes(width);if(bytes+extra>budget)continue;unique.add(key);bytes+=extra;base.set(x.topicId,{key,id:x.artworkId,width,bytes:textureBytes(width)});}
+ let hidden=0;
+ for(const x of ranked){const width=LEVELS.find(w=>w<=maxSize&&x.widths.includes(w));if(width===undefined)continue;const key=x.artworkId+':'+width,extra=unique.has(key)?0:textureBytes(width);if(bytes+extra>budget)continue;if(extra&&!x.visible&&!x.selected){if(hidden>=24)continue;hidden++;}unique.add(key);bytes+=extra;base.set(x.topicId,{key,id:x.artworkId,width,bytes:textureBytes(width)});}
  const detail=planArtwork(items,quality,maxSize,budget,previous,base);
  return {base,detail};
 }
 // Linear luminance is sampled from the original texture; do not alter the artwork.
 export function lightingFor(luminance,fill,rim){const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));const dark=1-clamp((Number.isFinite(luminance)?luminance:.25)/.40,0,1);return {fill:clamp(fill,0,100)/100*(.32+.88*dark),rim:clamp(rim,0,100)/100*(.09+.24*dark)};}
+

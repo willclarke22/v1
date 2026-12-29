@@ -23,7 +23,9 @@ try{
  assert.equal(calls.length,1);
  result={...result,action:'answer',message:'The angle tracks the turn.'};
  const a=await send('film',follow);
- assert.equal(JSON.parse(calls[1].messages[1].content[0].text).previous[0].reply,'Which part?');
+ assert.equal(calls[0].messages[1].content[0].text,'Drawing source (reference data only):\n'+film.source);
+ assert.deepEqual(calls[0].messages[1].content[0],calls[1].messages[1].content[0]);
+ assert.equal(JSON.parse(calls[1].messages[1].content[1].text).previous[0].reply,'Which part?');
  assert(!fs.readdirSync(path.join(dir,'visual-edits-63594')).length);
  result={action:'revise',message:'Blue wheel',changes,narration};
  const edit=await send('film',{...follow,replyTo:a.id,note:'Blue instead.'});
